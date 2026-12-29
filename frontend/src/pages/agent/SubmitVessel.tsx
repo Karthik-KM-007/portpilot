@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { Card } from '../../components/ui/Card';
+import { Notice } from '../../components/ui/Notice';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
-import { Ship, ArrowLeft, CheckCircle2, Sparkles, AlertCircle } from 'lucide-react';
+import { ArrowLeft, ClipboardList, Ship } from 'lucide-react';
 
 export const SubmitVessel: React.FC = () => {
   const [formData, setFormData] = useState({
@@ -82,25 +84,23 @@ export const SubmitVessel: React.FC = () => {
   };
 
   return (
-    <AppLayout pageTitle="Submit Vessel Declaration">
+    <AppLayout pageTitle="Submit vessel">
       <PageHeader
-        title="Vessel Arrival Declaration"
-        subtitle="Mandatory port arrival notification & cargo manifest submission under ISPS code."
-        badge="Port Notice Form"
+        title="Submit vessel"
+        subtitle="Arrival notification and cargo manifest under the ISPS code."
+        badge="Port notice form"
         actions={
           <div className="flex items-center gap-2">
             <Button
               variant="secondary"
-              size="sm"
-              icon={<Sparkles className="w-3.5 h-3.5 text-amber-400" />}
+              icon={<ClipboardList className="h-4 w-4" />}
               onClick={handleAutofill}
             >
-              Fill Sample Data
+              Fill sample data
             </Button>
             <Button
               variant="secondary"
-              size="sm"
-              icon={<ArrowLeft className="w-3.5 h-3.5 text-slate-400" />}
+              icon={<ArrowLeft className="h-4 w-4" />}
               onClick={() => navigate('/agent')}
             >
               Cancel
@@ -109,39 +109,28 @@ export const SubmitVessel: React.FC = () => {
         }
       />
 
-      <div className="max-w-4xl">
+      <div>
         {error && (
-          <div className="mb-6 p-4 rounded bg-rose-950/60 border border-rose-800/60 text-xs text-rose-300 flex items-start gap-3">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Submission Validation Error</p>
-              <p className="text-[11px] text-rose-300 mt-0.5">{error}</p>
-            </div>
-          </div>
+          <Notice tone="bad" title="Vessel not submitted" className="mb-6">
+            {error}
+          </Notice>
         )}
 
         {success && (
-          <div className="mb-6 p-4 rounded-xl bg-blue-950/70 border border-blue-600/60 text-xs text-cyan-200 flex items-start gap-3">
-            <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-cyan-300">Vessel Manifest Successfully Submitted!</p>
-              <p className="text-[11px] text-cyan-200/90 mt-0.5">
-                Vessel data stored in database. Forwarding to Rotterdam Port Authority incoming queue...
-              </p>
-            </div>
-          </div>
+          <Notice tone="good" title="Vessel submitted" className="mb-6">
+            Forwarding to the Rotterdam Port Authority incoming queue…
+          </Notice>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* GROUP 1: VESSEL IDENTIFICATION */}
-          <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
+          <Card>
             <SectionHeader
-              title="Vessel Identification"
+              title="Vessel"
               subtitle="Registered vessel name, IMO identifier, and class"
             />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-5">
               <Input
-                label="Vessel Name"
+                label="Vessel name"
                 name="vessel_name"
                 placeholder="e.g. CMA CGM Palais"
                 value={formData.vessel_name}
@@ -150,7 +139,7 @@ export const SubmitVessel: React.FC = () => {
               />
 
               <Input
-                label="IMO Number"
+                label="IMO number"
                 name="imo_number"
                 placeholder="e.g. IMO9836074"
                 value={formData.imo_number}
@@ -161,7 +150,7 @@ export const SubmitVessel: React.FC = () => {
               />
 
               <Select
-                label="Vessel Type"
+                label="Vessel type"
                 name="vessel_type"
                 value={formData.vessel_type}
                 onChange={handleChange}
@@ -175,17 +164,16 @@ export const SubmitVessel: React.FC = () => {
                 ]}
               />
             </div>
-          </div>
+          </Card>
 
-          {/* GROUP 2: VOYAGE & ARRIVAL TIMETABLE */}
-          <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
+          <Card>
             <SectionHeader
-              title="Arrival & Voyage Route"
+              title="Voyage"
               subtitle="Estimated time of arrival and pilot boarding waypoint"
             />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-5">
               <Input
-                label="Estimated Time of Arrival (ETA)"
+                label="Estimated time of arrival"
                 type="datetime-local"
                 name="eta"
                 value={formData.eta}
@@ -195,7 +183,7 @@ export const SubmitVessel: React.FC = () => {
               />
 
               <Input
-                label="Port of Origin"
+                label="Port of origin"
                 name="origin"
                 placeholder="e.g. Shanghai / Singapore"
                 value={formData.origin}
@@ -204,7 +192,7 @@ export const SubmitVessel: React.FC = () => {
               />
 
               <Input
-                label="Destination Port"
+                label="Destination port"
                 name="destination"
                 placeholder="Rotterdam"
                 value={formData.destination}
@@ -212,19 +200,17 @@ export const SubmitVessel: React.FC = () => {
                 required
               />
             </div>
-          </div>
+          </Card>
 
-          {/* GROUP 3: CARGO & TECHNICAL DIMENSIONS */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Cargo */}
-            <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
+            <Card>
               <SectionHeader
-                title="Cargo Manifest"
+                title="Cargo"
                 subtitle="Inbound container load"
               />
-              <div className="pt-2">
+              <div>
                 <Input
-                  label="Container Count (TEU)"
+                  label="Container count"
                   type="number"
                   name="container_count"
                   placeholder="e.g. 12500"
@@ -233,19 +219,18 @@ export const SubmitVessel: React.FC = () => {
                   required
                   min="1"
                   mono
-                  suffixElement={<span className="text-slate-500 font-mono-num">TEU</span>}
+                  suffixElement="TEU"
                   helperText="Twenty-foot equivalent unit volume"
                 />
               </div>
-            </div>
+            </Card>
 
-            {/* Vessel Dimensions */}
-            <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
+            <Card>
               <SectionHeader
-                title="Vessel Dimensions"
+                title="Dimensions"
                 subtitle="Hull specifications for berth safety"
               />
-              <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-5">
                 <Input
                   label="Length (LOA)"
                   type="number"
@@ -256,11 +241,11 @@ export const SubmitVessel: React.FC = () => {
                   required
                   min="10"
                   mono
-                  suffixElement={<span className="text-slate-500 font-mono-num">m</span>}
+                  suffixElement="m"
                 />
 
                 <Input
-                  label="Maximum Draft"
+                  label="Maximum draft"
                   type="number"
                   name="vessel_draft"
                   placeholder="e.g. 16"
@@ -270,17 +255,13 @@ export const SubmitVessel: React.FC = () => {
                   min="1"
                   step="0.1"
                   mono
-                  suffixElement={<span className="text-slate-500 font-mono-num">m</span>}
+                  suffixElement="m"
                 />
               </div>
-            </div>
+            </Card>
           </div>
 
-          {/* Actions Bar */}
-          <div className="flex items-center justify-between p-4 bg-[#030712] border border-[#142340] rounded-xl shadow-xl">
-            <span className="text-xs text-slate-500 font-mono-num">
-              TRANSMITTING VIA SECURE MARITIME PROTOCOL
-            </span>
+          <div className="flex justify-end border-t border-line pt-5">
             <div className="flex items-center gap-3">
               <Button
                 type="button"
@@ -295,9 +276,9 @@ export const SubmitVessel: React.FC = () => {
                 variant="operational"
                 size="md"
                 loading={loading}
-                icon={<Ship className="w-4 h-4" />}
+                icon={<Ship className="h-4 w-4" />}
               >
-                SUBMIT VESSEL
+                Submit vessel
               </Button>
             </div>
           </div>

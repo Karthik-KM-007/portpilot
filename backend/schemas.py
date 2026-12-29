@@ -218,6 +218,8 @@ class ReportCreate(BaseModel):
 class ReportStatusUpdate(BaseModel):
     status: ReportStatusEnum
     notes: Optional[str] = None
+    # updated_at of the version being decided on, so that an edit made meanwhile is not decided unseen
+    seen_updated_at: Optional[datetime] = None
 
 class ReportAssignBerth(BaseModel):
     berth_code: str
@@ -242,6 +244,12 @@ class StatusHistoryResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+class ReportHistoryEntry(StatusHistoryResponse):
+    report_id: int
+    report_number: str
+    vessel_name: str
+    changed_by_name: Optional[str] = None
 
 class ReportResponse(BaseModel):
     id: int

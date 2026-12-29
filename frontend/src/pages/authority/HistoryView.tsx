@@ -1,47 +1,141 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { usePort } from '../../context/PortContext';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { Card } from '../../components/ui/Card';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { Notice } from '../../components/ui/Notice';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { SectionHeader } from '../../components/ui/SectionHeader';
-import { Clock } from 'lucide-react';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { useLive } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
+import { stepNote, stepTitle, type HistoryEntry } from '../../lib/history';
+import { vesselAt, type PredictionLog } from '../../lib/port';
+
+type Kind = 'REPORT' | 'PORT' | 'PREDICTION';
+
+interface Entry {
+  key: string;
+  at: string;
+  kind: Kind;
+  text: string;
+  detail: string;
+  to?: string;
+}
+
+const words = (status: string) =>
+  ({ BERTHED: 'alongside', COMPLETED: 'departed' })[status] ?? status.replace(/_/g, ' ').toLowerCase();
 
 export const HistoryView: React.FC = () => {
-  const historyLogs = [
-    { timestamp: '2026-08-16 13:45 UTC', event: 'Vessel Arrival Logged', detail: 'Evergreen Voyager submitted by Demo Agent (agent@portpilot.ai)', tag: 'SUBMISSION' },
-    { timestamp: '2026-08-16 12:30 UTC', event: 'Harbor Clearance Granted', detail: 'Port Authority approved tidal window clearance for IMO9836074', tag: 'CLEARANCE' },
-    { timestamp: '2026-08-16 10:15 UTC', event: 'Berth Shift Operation', detail: 'Cranes QC-03 and QC-04 repositioned to Berth B-02', tag: 'LOGISTICS' },
-    { timestamp: '2026-08-16 08:00 UTC', event: 'Shift Handover Complete', detail: 'Operations Watch Officer shift log verified and archived', tag: 'SECURITY' },
-  ];
+  const { berths, cranes, yard, loading } = usePort();
+  const steps = useLive<HistoryEntry[]>('/api/reports/history?limit=500');
+  const logs = useLive<PredictionLog[]>('/api/ml/predictions?limit=100');
+  const [filter, setFilter] = useState<'ALL' | Kind>('ALL');
+
+  if (loading || steps.loading || logs.loading)
+    return (
+      <AppLayout pageTitle="History">
+        <LoadingState label="Loading history…" />
+      </AppLayout>
+    );
+
+  const entries: Entry[] = [
+    ...(steps.data ?? []).map((h) => ({
+      key: `step-${h.id}`,
+      at: h.created_at,
+      kind: 'REPORT' as const,
+      text: `${h.vessel_name}: ${stepTitle(h).charAt(0).toLowerCase()}${stepTitle(h).slice(1)}`,
+      detail: [h.report_number, h.changed_by_name, stepNote(h)].filter(Boolean).join(', '),
+      to: `/authority/vessels/${h.report_id}`,
+    })),
+    ...berths.map((b) => ({
+      key: `berth-${b.id}`,
+      at: b.updated_at,
+      kind: 'PORT' as const,
+      text: `${b.berth_code} last updated`,
+      detail: vesselAt(b) ? `${vesselAt(b)}, ${b.status === 'IN_USE' ? 'alongside' : 'expected'}` : `No vessel, ${words(b.status)}`,
+      to: '/authority/berths',
+    })),
+    ...cranes.map((c) => ({
+      key: `crane-${c.id}`,
+      at: c.updated_at,
+      kind: 'PORT' as const,
+      text: `${c.crane_code} last updated`,
+      detail: `${words(c.status)}, ${c.assigned_berth_code || 'no berth'}`,
+      to: '/authority/cranes',
+    })),
+    ...yard.map((y) => ({
+      key: `yard-${y.id}`,
+      at: y.updated_at,
+      kind: 'PORT' as const,
+      text: `${y.block_code} last counted`,
+      detail: `${y.current_occupancy_teu.toLocaleString()} TEU, ${y.density_percent}% full`,
+      to: '/authority/yard',
+    })),
+    ...(logs.data ?? []).map((l) => ({
+      key: `prediction-${l.id}`,
+      at: l.created_at,
+      kind: 'PREDICTION' as const,
+      text: `Wait predicted for ${l.vessel_name}`,
+      detail: `${l.predicted_waiting_time_hours} h, ${words(l.congestion_level)} congestion`,
+    })),
+  ].sort((a, b) => b.at.replace('T', ' ').localeCompare(a.at.replace('T', ' ')));
+
+  const shown = entries.filter((e) => filter === 'ALL' || e.kind === filter);
 
   return (
-    <AppLayout pageTitle="Operations Audit Log & History">
+    <AppLayout pageTitle="History">
       <PageHeader
-        title="Port Logistics Audit Trail & History"
-        subtitle="Chronological audit record of vessel submissions, clearances, and berth maneuvers."
-        badge="Immutable Ledger"
+        title="History"
+        subtitle="Every step of every report, newest first. Berths, cranes and yard blocks show their latest change only."
       />
-
-      <div className="bg-[#0D1629] border border-[#192742] rounded-md p-5 shadow-2xs">
-        <SectionHeader title="System Chronology Log" subtitle="Filtered by last 24 hours" />
-        <div className="divide-y divide-[#142036] text-xs">
-          {historyLogs.map((log, i) => (
-            <div key={i} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-start gap-3">
-                <Clock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-100">{log.event}</span>
-                    <span className="text-[10px] font-mono-num text-slate-400 bg-[#091020] px-1.5 py-0.2 rounded border border-[#162238]">
-                      {log.tag}
-                    </span>
-                  </div>
-                  <p className="text-slate-400 text-[11px] mt-0.5">{log.detail}</p>
-                </div>
-              </div>
-              <span className="text-[11px] font-mono-num text-slate-500 shrink-0">{log.timestamp}</span>
-            </div>
-          ))}
-        </div>
+      {steps.error && (
+        <Notice tone="bad" title="Report history could not be loaded" className="mb-6">
+          {steps.error}
+        </Notice>
+      )}
+      {logs.error && (
+        <Notice tone="bad" title="Predictions could not be loaded" className="mb-6">
+          {logs.error}
+        </Notice>
+      )}
+      <div className="mb-4">
+        <SegmentedControl
+          label="Show"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'ALL', label: 'All' },
+            { value: 'REPORT', label: 'Reports' },
+            { value: 'PORT', label: 'Berths, cranes, yard' },
+            { value: 'PREDICTION', label: 'Predictions' },
+          ]}
+        />
       </div>
+      <Card flush>
+        {shown.length === 0 ? (
+          <EmptyState title="Nothing recorded yet" description="Activity appears here as soon as it is saved." />
+        ) : (
+          <ol className="divide-y divide-line">
+            {shown.map((e) => (
+              <li key={e.key} className="flex flex-col gap-x-8 px-5 py-3 sm:flex-row">
+                <time className="num w-44 shrink-0 text-ink-2">{formatDateTime(e.at)}</time>
+                <div className="min-w-0">
+                  {e.to ? (
+                    <Link to={e.to} className="font-semibold underline-offset-4 hover:text-accent hover:underline">
+                      {e.text}
+                    </Link>
+                  ) : (
+                    <span className="font-semibold">{e.text}</span>
+                  )}
+                  <p className="num text-sm text-ink-2">{e.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Card>
     </AppLayout>
   );
 };

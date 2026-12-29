@@ -1,5 +1,6 @@
 import sys
 import os
+import re
 from typing import List, Optional
 from datetime import datetime, timezone
 import json
@@ -91,6 +92,21 @@ def get_current_user_profile(current_user: models.User = Depends(auth.get_curren
     return current_user
 
 # ---------------------------------------------------------------------------
+# Shared Helpers
+# ---------------------------------------------------------------------------
+
+def extract_berth_code(text: Optional[str]) -> Optional[str]:
+    """The model names a berth as "Berth B-02 (Deepwater Quay)". Only the code is stored."""
+    match = re.search(r"B-\d+", text or "")
+    return match.group(0) if match else None
+
+def as_utc(value: Optional[datetime]) -> Optional[datetime]:
+    """SQLite returns times without a zone. They are all stored in UTC."""
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+# ---------------------------------------------------------------------------
 # Machine Learning Endpoints (Waiting-Time Prediction & Model Benchmark)
 # ---------------------------------------------------------------------------
 
@@ -144,7 +160,7 @@ def predict_vessel_waiting_time(
                 report.congestion_level = prediction["congestion_level"]
                 report.confidence_score = prediction["confidence_score_percent"]
                 if not report.assigned_berth_code:
-                    report.assigned_berth_code = prediction["recommended_berth"].split(" ")[0]
+                    report.assigned_berth_code = extract_berth_code(prediction["recommended_berth"])
 
         db.commit()
         return prediction
@@ -202,6 +218,24 @@ def get_ml_predictions_history(
 # Port Physical Resources Endpoints (Berths, Cranes, Yard)
 # ---------------------------------------------------------------------------
 
+def log_withdrawn_berth(db: Session, berth: models.Berth, user: models.User) -> None:
+    """Adds a step to the report whose vessel loses this berth before it came alongside."""
+    # Berth records may follow the vessel's name with a note such as "(ETA 14:00 UTC)"
+    vessel_name = re.sub(r"\s*\(.*\)\s*$", "", berth.current_vessel_name)
+    report = db.query(models.VesselArrivalReport).filter(
+        models.VesselArrivalReport.vessel_name == vessel_name,
+        models.VesselArrivalReport.assigned_berth_code == berth.berth_code,
+        models.VesselArrivalReport.status == models.ReportStatusEnum.ACCEPTED,
+    ).order_by(models.VesselArrivalReport.id.desc()).first()
+    if report:
+        db.add(models.ReportStatusHistory(
+            report_id=report.id,
+            previous_status=report.status.value,
+            new_status=report.status.value,
+            changed_by_id=user.id,
+            notes=f"Berth {berth.berth_code} withdrawn"
+        ))
+
 @app.get("/api/resources/berths", response_model=List[schemas.BerthResponse])
 def list_berths(
     db: Session = Depends(get_db),
@@ -226,6 +260,8 @@ def update_berth(
     if update.cranes_allocated is not None:
         berth.cranes_allocated = update.cranes_allocated
     if update.current_vessel_name is not None:
+        if berth.current_vessel_name and not update.current_vessel_name:
+            log_withdrawn_berth(db, berth, current_user)
         berth.current_vessel_name = update.current_vessel_name
 
     berth.updated_at = datetime.now(timezone.utc)
@@ -369,6 +405,42 @@ def generate_report_number(db: Session) -> str:
     count = db.query(sqlfunc.count(models.VesselArrivalReport.id)).scalar() or 0
     return f"PR-{(count + 1):04d}"
 
+def score_report(data: schemas.ReportCreate) -> dict:
+    """Wait prediction and suggested berth for a report. All None when the model is unavailable."""
+    try:
+        from predictor import WaitingTimePredictor
+        result = WaitingTimePredictor().predict(
+            vessel_type=data.vessel_type,
+            vessel_length_m=data.vessel_length or 300.0,
+            vessel_draft_m=data.vessel_draft or 13.5,
+            total_teu=data.total_containers or 5000,
+            eta=data.eta
+        )
+        return {
+            "predicted_wait_hours": result["predicted_waiting_time_hours"],
+            "congestion_level": result["congestion_level"],
+            "confidence_score": result["confidence_score_percent"],
+            "assigned_berth_code": extract_berth_code(result["recommended_berth"]),
+        }
+    except Exception as e:
+        print(f"Warning: ML inline prediction skipped: {e}")
+        return dict.fromkeys(("predicted_wait_hours", "congestion_level", "confidence_score", "assigned_berth_code"))
+
+def log_report_score(db: Session, report: models.VesselArrivalReport, score: dict) -> None:
+    if score["predicted_wait_hours"] is None:
+        return
+    db.add(models.MLPredictionLog(
+        report_id=report.id,
+        vessel_name=report.vessel_name,
+        imo_number=report.imo_number,
+        vessel_type=report.vessel_type,
+        predicted_waiting_time_hours=score["predicted_wait_hours"],
+        confidence_score_percent=score["confidence_score"],
+        congestion_level=score["congestion_level"],
+        recommended_berth=score["assigned_berth_code"],
+        features_json=json.dumps({"containers": report.total_containers, "draft": report.vessel_draft})
+    ))
+
 @app.post("/api/reports", response_model=schemas.ReportResponse, status_code=status.HTTP_201_CREATED)
 def create_report(
     report_data: schemas.ReportCreate,
@@ -385,26 +457,7 @@ def create_report(
     now = datetime.now(timezone.utc)
 
     # ML Turnaround Prediction integration
-    predicted_wait = None
-    cong_level = None
-    conf_score = None
-    rec_berth = None
-    try:
-        from predictor import WaitingTimePredictor
-        p = WaitingTimePredictor()
-        ml_res = p.predict(
-            vessel_type=report_data.vessel_type,
-            vessel_length_m=report_data.vessel_length or 300.0,
-            vessel_draft_m=report_data.vessel_draft or 13.5,
-            total_teu=report_data.total_containers or 5000,
-            eta=report_data.eta
-        )
-        predicted_wait = ml_res["predicted_waiting_time_hours"]
-        cong_level = ml_res["congestion_level"]
-        conf_score = ml_res["confidence_score_percent"]
-        rec_berth = ml_res["recommended_berth"].split(" ")[0] # e.g. "Berth B-02" -> "B-02"
-    except Exception as e:
-        print(f"Warning: ML inline prediction skipped: {e}")
+    score = score_report(report_data)
 
     report = models.VesselArrivalReport(
         report_number=report_number,
@@ -427,10 +480,7 @@ def create_report(
         reefer_containers=report_data.reefer_containers or 0,
         hazardous_containers=report_data.hazardous_containers or 0,
         cargo_description=report_data.cargo_description,
-        predicted_wait_hours=predicted_wait,
-        congestion_level=cong_level,
-        confidence_score=conf_score,
-        assigned_berth_code=rec_berth,
+        **score,
         sent_at=now if is_send else None,
     )
     db.add(report)
@@ -447,19 +497,7 @@ def create_report(
     db.add(history)
 
     # Also log to ML predictions table
-    if predicted_wait is not None:
-        ml_log = models.MLPredictionLog(
-            report_id=report.id,
-            vessel_name=report.vessel_name,
-            imo_number=report.imo_number,
-            vessel_type=report.vessel_type,
-            predicted_waiting_time_hours=predicted_wait,
-            confidence_score_percent=conf_score or 92.0,
-            congestion_level=cong_level or "MODERATE",
-            recommended_berth=rec_berth,
-            features_json=json.dumps({"containers": report.total_containers, "draft": report.vessel_draft})
-        )
-        db.add(ml_log)
+    log_report_score(db, report, score)
 
     db.commit()
     db.refresh(report)
@@ -530,6 +568,167 @@ def get_accepted_reports(
         r.sender = r.sender_user
     return reports
 
+def history_entries(rows: List[models.ReportStatusHistory]) -> List[dict]:
+    return [
+        {
+            "id": h.id,
+            "report_id": h.report_id,
+            "report_number": h.report.report_number,
+            "vessel_name": h.report.vessel_name,
+            "previous_status": h.previous_status,
+            "new_status": h.new_status,
+            "changed_by_id": h.changed_by_id,
+            "changed_by_name": h.changed_by_user.name if h.changed_by_user else None,
+            "notes": h.notes,
+            "created_at": h.created_at,
+        }
+        for h in rows
+    ]
+
+# Declared before /api/reports/{report_id}, which would otherwise capture "history" as an id
+@app.get("/api/reports/history", response_model=List[schemas.ReportHistoryEntry])
+def get_port_history(
+    limit: int = Query(default=200, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_port_authority),
+):
+    """Port Authority: every recorded step of every report sent to their port, newest first."""
+    rows = (
+        db.query(models.ReportStatusHistory)
+        .join(models.ReportStatusHistory.report)
+        .options(
+            joinedload(models.ReportStatusHistory.report),
+            joinedload(models.ReportStatusHistory.changed_by_user),
+        )
+        .filter(
+            models.VesselArrivalReport.receiver_port == (current_user.port_name or "Rotterdam"),
+            models.ReportStatusHistory.new_status != models.ReportStatusEnum.DRAFT.value,
+        )
+        .order_by(models.ReportStatusHistory.created_at.desc(), models.ReportStatusHistory.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return history_entries(rows)
+
+@app.get("/api/reports/{report_id}/history", response_model=List[schemas.ReportHistoryEntry])
+def get_report_history(
+    report_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    """Every recorded step of one report, oldest first. Same access rules as the report itself."""
+    get_report(report_id, db, current_user)
+    query = (
+        db.query(models.ReportStatusHistory)
+        .options(
+            joinedload(models.ReportStatusHistory.report),
+            joinedload(models.ReportStatusHistory.changed_by_user),
+        )
+        .filter(models.ReportStatusHistory.report_id == report_id)
+    )
+    # Drafting is the agent's own business
+    if current_user.role == models.RoleEnum.PORT_AUTHORITY:
+        query = query.filter(models.ReportStatusHistory.new_status != models.ReportStatusEnum.DRAFT.value)
+    return history_entries(query.order_by(models.ReportStatusHistory.created_at, models.ReportStatusHistory.id).all())
+
+EDITABLE_STATUSES = (
+    models.ReportStatusEnum.DRAFT,
+    models.ReportStatusEnum.SENT,
+    models.ReportStatusEnum.UNDER_REVIEW,
+    models.ReportStatusEnum.CHANGES_REQUESTED,
+)
+
+REPORT_FIELD_LABELS = {
+    "vessel_name": "vessel name",
+    "imo_number": "IMO number",
+    "vessel_type": "vessel type",
+    "vessel_length": "length (m)",
+    "vessel_draft": "draft (m)",
+    "flag": "flag state",
+    "origin_port": "origin port",
+    "destination_port": "destination port",
+    "eta": "ETA",
+    "etd": "ETD",
+    "total_containers": "total containers",
+    "import_containers": "import containers",
+    "export_containers": "export containers",
+    "reefer_containers": "reefer containers",
+    "hazardous_containers": "hazardous containers",
+    "cargo_description": "description",
+}
+
+def describe_value(value) -> str:
+    if value is None or value == "":
+        return "blank"
+    if isinstance(value, datetime):
+        return as_utc(value).strftime("%d %b %Y %H:%M")
+    return f"{value:g}" if isinstance(value, float) else str(value)
+
+@app.put("/api/reports/{report_id}", response_model=schemas.ReportResponse)
+def edit_report(
+    report_id: int,
+    report_data: schemas.ReportCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_shipping_agent),
+):
+    """
+    Shipping Agent edits their own draft, or corrects a report the port has not decided on.
+    Sending puts it back in front of the port authority. The wait is predicted again.
+    """
+    report = db.query(models.VesselArrivalReport).filter(models.VesselArrivalReport.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+    if report.sender_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to edit this report")
+    if report.status not in EDITABLE_STATUSES:
+        raise HTTPException(status_code=409, detail="The port authority has already decided on this report, so it can no longer be edited.")
+
+    was_draft = report.status == models.ReportStatusEnum.DRAFT
+    is_send = report_data.action == "send"
+    if not is_send and not was_draft:
+        raise HTTPException(status_code=409, detail="This report has already been sent, so it cannot be saved as a draft.")
+
+    values = report_data.model_dump(exclude={"action"})
+    changes = []
+    for field, label in REPORT_FIELD_LABELS.items():
+        old, new = getattr(report, field), values[field]
+        if isinstance(new, datetime):
+            new = as_utc(new)
+        same = as_utc(old) == new if isinstance(old, datetime) and isinstance(new, datetime) else (old or None) == (new or None)
+        if not same:
+            changes.append(f"{label} {describe_value(old)} to {describe_value(new)}")
+            setattr(report, field, new)
+
+    # Nothing to record when an unchanged report is saved again in the same state
+    new_status = models.ReportStatusEnum.SENT if is_send else models.ReportStatusEnum.DRAFT
+    if changes or report.status != new_status:
+        now = datetime.now(timezone.utc)
+        report.receiver_port = report.destination_port
+        if changes:
+            score = score_report(report_data)
+            for field, value in score.items():
+                setattr(report, field, value)
+            log_report_score(db, report, score)
+
+        note = f"Changed {'; '.join(changes)}" if changes else "No details changed"
+        db.add(models.ReportStatusHistory(
+            report_id=report.id,
+            previous_status=report.status.value,
+            new_status=new_status.value,
+            changed_by_id=current_user.id,
+            # What moved while it was still a draft is of no use to the port
+            notes="Draft sent" if was_draft and is_send else note
+        ))
+        report.status = new_status
+        if is_send and report.sent_at is None:
+            report.sent_at = now
+        report.updated_at = now
+        db.commit()
+        db.refresh(report)
+
+    report.sender = current_user
+    return report
+
 @app.get("/api/reports/{report_id}", response_model=schemas.ReportResponse)
 def get_report(
     report_id: int,
@@ -572,6 +771,9 @@ def update_report_status(
     if report.receiver_port != port:
         raise HTTPException(status_code=403, detail="Not authorized to update this report")
 
+    if update.seen_updated_at and as_utc(update.seen_updated_at) != as_utc(report.updated_at):
+        raise HTTPException(status_code=409, detail="This report changed while you had it open. Check the new version, then decide.")
+
     prev_status = report.status.value
     report.status = update.status
     report.updated_at = datetime.now(timezone.utc)
@@ -606,6 +808,14 @@ def assign_berth_to_report(
 
     report.assigned_berth_code = assignment.berth_code
     report.updated_at = datetime.now(timezone.utc)
+
+    db.add(models.ReportStatusHistory(
+        report_id=report.id,
+        previous_status=report.status.value,
+        new_status=report.status.value,
+        changed_by_id=current_user.id,
+        notes=f"Berth {assignment.berth_code} allocated"
+    ))
 
     # Update the berth physical status
     berth = db.query(models.Berth).filter(models.Berth.berth_code == assignment.berth_code).first()

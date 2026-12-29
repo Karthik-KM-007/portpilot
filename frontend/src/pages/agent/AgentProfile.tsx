@@ -1,74 +1,79 @@
 import React from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { usePort } from '../../context/PortContext';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { Card } from '../../components/ui/Card';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { Notice } from '../../components/ui/Notice';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SectionHeader } from '../../components/ui/SectionHeader';
-import { ShieldCheck, Award } from 'lucide-react';
+import { Stat } from '../../components/ui/Stat';
+import { useLive } from '../../lib/api';
+import { formatDate } from '../../lib/format';
+
+interface Account {
+  name: string;
+  email: string;
+  company_name: string | null;
+  phone: string | null;
+  is_active: boolean;
+  created_at: string;
+}
 
 export const AgentProfile: React.FC = () => {
-  const { user } = useAuth();
+  const { data: account, loading, error } = useLive<Account>('/api/auth/me');
+  const { reports } = usePort();
+
+  // One line for each vessel this agent has reported, with how many times
+  const vessels = new Map<string, { name: string; imo: string; reports: number }>();
+  reports.forEach((r) => {
+    const seen = vessels.get(r.imo_number);
+    vessels.set(r.imo_number, { name: seen?.name ?? r.vessel_name, imo: r.imo_number, reports: (seen?.reports ?? 0) + 1 });
+  });
 
   return (
-    <AppLayout pageTitle="Agent Operational Profile">
-      <PageHeader
-        title="Shipping Agent Profile & Clearance"
-        subtitle="Official maritime agency registration and terminal authority clearance tokens."
-        badge="Accredited Agent"
-      />
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="md:col-span-2 space-y-6">
-          <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
-            <SectionHeader title="Agency Credentials" subtitle="International Maritime Organization (IMO) Registered" />
-            <div className="grid grid-cols-2 gap-4 pt-2 text-xs">
-              <div className="p-3 bg-[#060D1E] rounded-lg border border-[#142340]">
-                <span className="text-[10px] text-slate-500 font-semibold uppercase block mb-1">Operator Account</span>
-                <span className="font-bold text-slate-200">{user?.email}</span>
-              </div>
-              <div className="p-3 bg-[#060D1E] rounded-lg border border-[#142340]">
-                <span className="text-[10px] text-slate-500 font-semibold uppercase block mb-1">Agency Role</span>
-                <span className="font-bold text-cyan-400">SHIPPING AGENT</span>
-              </div>
-              <div className="p-3 bg-[#060D1E] rounded-lg border border-[#142340]">
-                <span className="text-[10px] text-slate-500 font-semibold uppercase block mb-1">Clearance Accreditation</span>
-                <span className="font-bold text-cyan-400 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-                  FONASBA QUALITY STANDARD
-                </span>
-              </div>
-              <div className="p-3 bg-[#060D1E] rounded-lg border border-[#142340]">
-                <span className="text-[10px] text-slate-500 font-semibold uppercase block mb-1">Terminal Harbor Code</span>
-                <span className="font-bold text-slate-200 font-mono-num">NLRTM-PORTPILOT-01</span>
-              </div>
-            </div>
+    <AppLayout pageTitle="Profile">
+      {loading ? (
+        <LoadingState label="Loading your profile…" />
+      ) : !account ? (
+        <Notice tone="bad" title="Profile could not be loaded">
+          {error}
+        </Notice>
+      ) : (
+        <>
+          <PageHeader title={account.name} subtitle={account.company_name ?? undefined} />
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+            <Card>
+              <SectionHeader title="Account" />
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+                <Stat label="Email" value={account.email} />
+                <Stat label="Phone" value={account.phone} />
+                <Stat label="Role" value="Shipping agent" />
+                <Stat label="Account" value={account.is_active ? 'Active' : 'Inactive'} />
+                <Stat label="Member since" value={formatDate(account.created_at)} />
+              </dl>
+            </Card>
+            <Card>
+              <SectionHeader title="Vessels you have reported" />
+              {vessels.size === 0 ? (
+                <p className="text-ink-2">None yet.</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {[...vessels.values()].map((v) => (
+                    <li key={v.imo} className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                      <span>
+                        <span className="font-semibold">{v.name}</span> <span className="num text-sm text-ink-2">{v.imo}</span>
+                      </span>
+                      <span className="num text-sm whitespace-nowrap text-ink-2">
+                        {v.reports} {v.reports === 1 ? 'report' : 'reports'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
           </div>
-        </div>
-
-        <div className="space-y-6">
-          <div className="bg-[#030712] text-slate-200 border border-[#142340] rounded-xl p-5 shadow-xl text-xs">
-            <div className="flex items-center gap-2 pb-3 mb-4 border-b border-[#142340]">
-              <Award className="w-4 h-4 text-cyan-400" />
-              <h3 className="font-bold text-white uppercase tracking-wider font-mono-num">
-                Authorized Lines
-              </h3>
-            </div>
-            <div className="space-y-2 text-slate-300">
-              <div className="p-2.5 bg-[#060D1E] rounded-lg border border-[#142340]">
-                <span className="font-semibold text-white">Evergreen Marine Corp</span>
-                <p className="text-[11px] text-slate-400 font-mono-num">Agent representation ID: EVG-9901</p>
-              </div>
-              <div className="p-2.5 bg-[#060D1E] rounded-lg border border-[#142340]">
-                <span className="font-semibold text-white">Mediterranean Shipping Company (MSC)</span>
-                <p className="text-[11px] text-slate-400 font-mono-num">Agent representation ID: MSC-3342</p>
-              </div>
-              <div className="p-2.5 bg-[#060D1E] rounded-lg border border-[#142340]">
-                <span className="font-semibold text-white">CMA CGM Line</span>
-                <p className="text-[11px] text-slate-400 font-mono-num">Agent representation ID: CMA-1029</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+        </>
+      )}
     </AppLayout>
   );
 };

@@ -1,137 +1,352 @@
 @import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+
+/* ==========================================================================
+   PortPilot: the port after dark.
+   A deep green side menu, cards on near-black green, emerald for anything you
+   can act on. One set of tokens for every page: change a value here, not in a
+   component.
+   ========================================================================== */
+@theme {
+  --font-sans: "Archivo Variable", "Archivo", system-ui, "Segoe UI", sans-serif;
+
+  /* Deep green land, near-black green water */
+  --color-land: #0f2b25;
+  --color-land-2: #1c443a;
+  --color-land-soft: #1b2723;
+  --color-canvas: #0c1311;
+  --color-shallow: #1f2b27;
+  --color-surface: #141d1a;
+  --color-sunken: #1a2521;
+  --color-raised: #36473f;
+  --color-line: #24312c;
+  --color-line-strong: #4d6058;
+
+  --color-ink: #f3f1e6;
+  --color-ink-2: #b8c4bb;
+  --color-ink-3: #919f97;
+
+  /* Emerald: actions, links, selection. Brass: news that is neither good nor bad */
+  --color-accent: #43cfa0;
+  --color-on-accent: #04150f;
+  --color-accent-strong: #6fe3bb;
+  --color-accent-soft: #153529;
+  --color-accent-line: #2f6d58;
+  --color-info: #e9ba68;
+
+  /* Status */
+  --color-good: #93d873;
+  --color-good-soft: #1b2c17;
+  --color-good-line: #41632f;
+  --color-warn: #f3a660;
+  --color-warn-soft: #33230f;
+  --color-warn-line: #775428;
+  --color-bad: #ff9385;
+  --color-bad-soft: #361b18;
+  --color-bad-line: #7e4038;
+
+  /* Charts (validated for colour-vision deficiency on the card colour) */
+  --color-chart-1: #1fa38a;
+  --color-chart-2: #d0762c;
+  --color-chart-warn: #e0843a;
+  --color-chart-track: #24302c;
+  --color-chart-rest: #5a6b64;
+
+  --radius-badge: 7px;
+  --radius-control: 10px;
+  --radius-card: 20px;
+  --radius-dialog: 20px;
+
+  /* Softer than the usual 600 and 700: the type is wide, so it needs less weight */
+  --font-weight-semibold: 540;
+  --font-weight-bold: 580;
+
+  --shadow-pop: 0 30px 60px -20px rgb(0 0 0 / 0.85);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --default-transition-duration: 180ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 @layer base {
-  :root {
-    /* Deep Pitch Black & Electric Blue / Azure / Cyan Palette */
-    --port-app-bg: #030712;
-    --port-sidebar-bg: #020409;
-    --port-topbar-bg: #040816;
-    --port-surface-1: #070F22;      /* Card & panel surfaces */
-    --port-surface-2: #0C1938;      /* Elevated / nested surfaces */
-    --port-surface-3: #122450;      /* Active / hover states */
-    --port-border-subtle: #16294D;  /* Delicate separating lines */
-    --port-border-strong: #223D72;  /* Defined structural borders */
-    
-    /* Typography Tones */
-    --port-text-primary: #F8FAFC;   /* Crisp soft off-white */
-    --port-text-secondary: #94A3B8; /* Muted slate */
-    --port-text-tertiary: #64748B;  /* Deeper structural labels */
-    
-    /* Operational Indicators */
-    --port-blue: #3B82F6;           /* Electric blue */
-    --port-blue-hover: #2563EB;
-    --port-cyan: #06B6D4;           /* Luminous cyan */
-    --port-amber: #F59E0B;          /* Approach / caution / alert */
-    --port-amber-hover: #D97706;
-    --port-emerald: #10B981;        /* Berthing confirmed / optimal */
-    --port-rose: #EF4444;           /* Critical alarm / hazard */
-  }
-
-  body {
-    background-color: #030712;
-    color: #F8FAFC;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
-    letter-spacing: -0.011em;
-    margin: 0;
-    -webkit-font-smoothing: antialiased;
+  html {
     color-scheme: dark;
   }
-}
-
-/* Custom Scrollbar for Dark Blue Console */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #030712;
-}
-::-webkit-scrollbar-thumb {
-  background: #172B50;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #25447E;
-}
-
-/* Monospace numerals for timestamps and measurements */
-.font-mono-num {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Precision border utilities */
-.border-subtle {
-  border-color: #16294D;
-}
-.border-strong {
-  border-color: #223D72;
-}
-
-/* Nautical grid backdrop */
-.maritime-grid {
-  background-size: 32px 32px;
-  background-image: 
-    linear-gradient(to right, rgba(59, 130, 246, 0.07) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(59, 130, 246, 0.07) 1px, transparent 1px);
-}
-
-/* Radar Animations & Telemetry FX */
-@keyframes radarSweep {
-  from {
-    transform: rotate(0deg);
+  body {
+    margin: 0;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
-  to {
-    transform: rotate(360deg);
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  button:not(:disabled), select, summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-accent-line);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
   }
 }
 
-.animate-radar-sweep {
-  animation: radarSweep 6s linear infinite;
-  transform-origin: 50% 50%;
+/* --------------------------------------------------------------------------
+   Surfaces
+   -------------------------------------------------------------------------- */
+@layer components {
+  .card {
+    background: linear-gradient(180deg, #17211e, #121a18);
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 0 0 1px var(--color-line), 0 28px 50px -34px #000;
+  }
+  /* Wide, light lettering, as engraved on a chart */
+  .hull {
+    font-stretch: 116%;
+    font-weight: 440;
+    letter-spacing: -0.022em;
+  }
+  .narrow {
+    font-stretch: 85%;
+  }
+
+  /* Text field shell shared by Input, Select and SearchField */
+  .field {
+    display: flex;
+    align-items: center;
+    height: 40px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    transition: border-color 200ms var(--ease-out), box-shadow 200ms var(--ease-out);
+  }
+  .field:hover {
+    border-color: var(--color-ink-2);
+  }
+  .field:focus-within {
+    border-color: var(--color-accent);
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+  .field[data-invalid="true"] {
+    border-color: var(--color-bad);
+  }
+  .field :is(input, select) {
+    width: 100%;
+    height: 100%;
+    padding: 0 12px;
+    font-size: 14px;
+    color: var(--color-ink);
+    background: transparent;
+    outline: none;
+  }
+  .field input::placeholder {
+    color: var(--color-ink-3);
+  }
+
+  /* Tables */
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 14px;
+  }
+  .data-table th {
+    padding: 10px 20px;
+    font-size: 13px;
+    font-weight: 480;
+    color: var(--color-ink-2);
+    border-bottom: 1px solid var(--color-line);
+    white-space: nowrap;
+  }
+  .data-table td {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--color-line);
+    color: var(--color-ink-2);
+    vertical-align: middle;
+  }
+  .data-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .data-table tbody tr {
+    transition: background-color 200ms var(--ease-out);
+  }
+  .data-table tbody tr:hover {
+    background: var(--color-sunken);
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-@keyframes radarPing {
-  0% {
-    transform: scale(0.8);
-    opacity: 0.9;
-  }
-  70% {
-    transform: scale(2.4);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(2.6);
-    opacity: 0;
-  }
+/* --------------------------------------------------------------------------
+   Motion: 200-350ms, transform and opacity, one easing curve
+   -------------------------------------------------------------------------- */
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+/* A vessel coming alongside */
+@keyframes berth {
+  from { opacity: 0; transform: translate(-60px, 22px); }
+}
+@keyframes float {
+  to { transform: translateY(1.8px); }
+}
+@keyframes drift {
+  to { transform: translate(var(--drift-x), var(--drift-y)); }
+}
+@keyframes settle {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes reveal-x {
+  from { clip-path: inset(0 100% 0 0 round 4px); }
+  to { clip-path: inset(0 0 0 0 round 0); }
+}
+@keyframes reveal-y {
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes ring-in {
+  from { stroke-dashoffset: var(--ring-length); }
+}
+@keyframes shimmer {
+  from { opacity: 1; }
+  to { opacity: 0.5; }
+}
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
 }
 
-.animate-radar-ping {
-  animation: radarPing 2.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+.moor { animation: berth 1400ms var(--ease-out) backwards; }
+.afloat { animation: float 3.6s ease-in-out infinite alternate; }
+.ripples {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'260'%20height%3D'88'%20fill%3D'none'%20stroke%3D'white'%20stroke-width%3D'1.1'%20stroke-linecap%3D'round'%3E%3Cpath%20d%3D'M18%2016q7-5%2014%200t14%200'%2F%3E%3Cpath%20d%3D'M150%2028q9-6%2018%200t18%200'%2F%3E%3Cpath%20d%3D'M84%2050q6-4%2012%200t12%200'%2F%3E%3Cpath%20d%3D'M206%2062q7-5%2014%200t14%200'%2F%3E%3Cpath%20d%3D'M36%2074q8-5%2016%200t16%200'%2F%3E%3C%2Fsvg%3E");
+  opacity: 0.2;
+  animation: drift linear infinite;
+}
+.page { animation: settle 320ms var(--ease-out) backwards; }
+.fade-in {
+  animation: fade-in 260ms var(--ease-out) backwards;
+}
+.reveal-x { animation: reveal-x 350ms var(--ease-out) 120ms backwards; }
+.reveal-y { animation: reveal-y 350ms var(--ease-out) 120ms backwards; }
+.ring-in { animation: ring-in 350ms var(--ease-out) 120ms backwards; }
+.skeleton {
+  background: var(--color-shallow);
+  border-radius: 2px;
+  animation: shimmer 900ms var(--ease-in-out) infinite alternate;
+}
+.spinner { animation: spin-slow 700ms linear infinite; }
+
+/* Popovers stay mounted so that they can animate out as well as in */
+.popover {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px) scale(0.98);
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), visibility 0s 200ms;
+}
+.popover[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
 }
 
-.radar-scope-circle {
-  border-radius: 50%;
-  border: 1px solid rgba(59, 130, 246, 0.22);
+/* Chart tooltip */
+.tip {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  z-index: 20;
   pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+  background: var(--color-ink);
+  color: var(--color-canvas);
+  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  box-shadow: var(--shadow-pop);
+}
+:is(.tip-host:hover, .tip-host:focus-visible) > .tip {
+  opacity: 1;
+  transform: none;
 }
 
-.tactical-glass {
-  background: rgba(7, 15, 34, 0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(28, 51, 98, 0.85);
+/* Modal dialog (native <dialog>, so focus and Escape are handled for us) */
+.dialog {
+  margin: auto;
+  padding: 0;
+  width: min(440px, calc(100vw - 32px));
+  border: 0;
+  border-radius: var(--radius-dialog);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transform: scale(0.96) translateY(6px);
+  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out),
+    overlay 240ms allow-discrete, display 240ms allow-discrete;
+}
+.dialog::backdrop {
+  background: rgb(3 7 6 / 0);
+  transition: background-color 240ms var(--ease-out), overlay 240ms allow-discrete,
+    display 240ms allow-discrete;
+}
+.dialog[open] {
+  opacity: 1;
+  transform: none;
+}
+.dialog[open]::backdrop {
+  background: rgb(3 7 6 / 0.72);
+}
+@starting-style {
+  .dialog[open] {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  .dialog[open]::backdrop {
+    background: rgb(3 7 6 / 0);
+  }
 }
 
-.blue-gradient-glow {
-  box-shadow: 0 0 30px -5px rgba(37, 99, 235, 0.35);
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, *::backdrop {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-.cyan-gradient-glow {
-  box-shadow: 0 0 30px -5px rgba(6, 182, 212, 0.35);
+/* "Export manifest" prints the page without the app header */
+@media print {
+  .no-print { display: none !important; }
+  .card { background: #fff; box-shadow: 0 0 0 1px #c9d1cc; }
+  /* Paper is white, so print in dark ink */
+  :root {
+    --color-canvas: #fff; --color-surface: #fff; --color-sunken: #fff; --color-line: #d5dbd7; --color-line-strong: #8a968f;
+    --color-ink: #101a16; --color-ink-2: #37453f; --color-ink-3: #55635c; --color-accent: #0c6350; --color-info: #7a5200;
+    --color-good: #2c6a17; --color-warn: #875200; --color-bad: #b3261e;
+  }
+}
+
+/* Labels that float over the 3D harbour */
+.glass {
+  background: rgb(12 19 17 / 0.78);
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 12px 26px -14px #000;
 }

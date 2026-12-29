@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronDown } from 'lucide-react';
 
 interface SelectOption {
   value: string;
@@ -27,42 +28,24 @@ export const Select: React.FC<SelectProps> = ({
   return (
     <div className="w-full">
       {label && (
-        <label
-          htmlFor={selectId}
-          className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5"
-        >
-          {label} {required && <span className="text-rose-400">*</span>}
+        <label htmlFor={selectId} className="mb-1 block text-sm font-semibold text-ink">
+          {label} {required && <span className="text-bad">*</span>}
         </label>
       )}
 
-      <div className="relative rounded bg-[#060D1E] border border-[#16294D] focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500/35 transition-colors shadow-2xs">
-        <select
-          id={selectId}
-          required={required}
-          className={`w-full py-2 pl-3 pr-8 text-xs text-slate-100 bg-transparent focus:outline-none appearance-none cursor-pointer disabled:bg-[#040814] ${className}`}
-          {...props}
-        >
+      <div className="field relative" data-invalid={error ? 'true' : undefined}>
+        <select id={selectId} required={required} className={`appearance-none !pr-9 ${className}`} {...props}>
           {options.map((opt) => (
-            <option key={opt.value} value={opt.value} className="bg-[#0B1733] text-slate-100">
+            <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>
           ))}
         </select>
-
-        <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-500">
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
+        <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-ink-3" />
       </div>
 
-      {error && (
-        <p className="mt-1 text-[11px] text-rose-400 font-medium">{error}</p>
-      )}
-
-      {helperText && !error && (
-        <p className="mt-1 text-[11px] text-slate-500">{helperText}</p>
-      )}
+      {error && <p className="mt-1.5 text-sm text-bad">{error}</p>}
+      {helperText && !error && <p className="mt-1.5 text-sm text-ink-2">{helperText}</p>}
     </div>
   );
 };

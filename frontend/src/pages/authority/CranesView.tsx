@@ -1,77 +1,187 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { usePort } from '../../context/PortContext';
 import { AppLayout } from '../../components/layout/AppLayout';
-import { PageHeader } from '../../components/ui/PageHeader';
-import { StatusBadge } from '../../components/ui/StatusBadge';
+import { BarList } from '../../components/charts/BarList';
 import { Button } from '../../components/ui/Button';
-import { GitBranch, Activity, Wrench } from 'lucide-react';
+import { Card } from '../../components/ui/Card';
+import { Dialog } from '../../components/ui/Dialog';
+import { Input } from '../../components/ui/Input';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { Notice } from '../../components/ui/Notice';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { SectionHeader } from '../../components/ui/SectionHeader';
+import { Select } from '../../components/ui/Select';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { errorText, useApi } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
+import { isCraneReady, type CraneRecord } from '../../lib/port';
 
 export const CranesView: React.FC = () => {
-  const cranes = [
-    { id: 'QC-01', name: 'STS Super Post-Panamax 01', status: 'AVAILABLE', movesPerHour: 32, maxReach: '24 rows', assignedBerth: 'Berth B-01', loadCap: '65 Ton' },
-    { id: 'QC-02', name: 'STS Super Post-Panamax 02', status: 'AVAILABLE', movesPerHour: 30, maxReach: '24 rows', assignedBerth: 'Berth B-01', loadCap: '65 Ton' },
-    { id: 'QC-03', name: 'STS Dual-Trolley Mega 03', status: 'OPTIMAL', movesPerHour: 36, maxReach: '26 rows', assignedBerth: 'Berth B-02', loadCap: '80 Ton' },
-    { id: 'QC-04', name: 'STS Dual-Trolley Mega 04', status: 'OPTIMAL', movesPerHour: 35, maxReach: '26 rows', assignedBerth: 'Berth B-02', loadCap: '80 Ton' },
-    { id: 'QC-05', name: 'STS Feeder Gantry 05', status: 'AVAILABLE', movesPerHour: 26, maxReach: '18 rows', assignedBerth: 'Berth B-03', loadCap: '50 Ton' },
-    { id: 'QC-06', name: 'STS Super Post-Panamax 06', status: 'MAINTENANCE', movesPerHour: 0, maxReach: '24 rows', assignedBerth: 'Berth B-04', loadCap: '65 Ton' },
-  ];
+  const { cranes, berths, loading, error, reload } = usePort();
+  const send = useApi();
+  const [editing, setEditing] = useState<CraneRecord | null>(null);
+  const [form, setForm] = useState({ status: '', berth: '', speed: '' });
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  const edit = (c: CraneRecord) => {
+    setForm({ status: c.status, berth: c.assigned_berth_code ?? '', speed: String(c.moves_per_hour) });
+    setProblem('');
+    setEditing(c);
+  };
+
+  const save = async () => {
+    const speed = Number(form.speed);
+    if (!editing) return;
+    if (form.speed === '' || !Number.isInteger(speed) || speed < 0 || speed > 100) {
+      setProblem('Enter a whole number of moves an hour, from 0 to 100.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await send('patch', `/api/resources/cranes/${editing.id}`, {
+        status: form.status,
+        assigned_berth_code: form.berth,
+        moves_per_hour: speed,
+      });
+      await reload();
+      setEditing(null);
+    } catch (err) {
+      setProblem(errorText(err, 'The change could not be saved.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading)
+    return (
+      <AppLayout pageTitle="Cranes">
+        <LoadingState label="Loading cranes…" />
+      </AppLayout>
+    );
 
   return (
-    <AppLayout pageTitle="STS Quay Cranes Operations">
+    <AppLayout pageTitle="Cranes">
       <PageHeader
-        title="Ship-to-Shore (STS) Crane Fleet"
-        subtitle="Live crane cycle metrics, spreader telemetry, and gang assignment logs."
-        badge="5 of 6 Active"
-        actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Wrench className="w-3.5 h-3.5 text-slate-400" />}
-            onClick={() => alert('Maintenance diagnostics initiated.')}
-          >
-            Diagnostics
-          </Button>
-        }
+        title="Quay cranes"
+        subtitle="Move a crane to another berth, or take it out of service."
+        badge={`${cranes.filter(isCraneReady).length} of ${cranes.length} in service.`}
       />
+      {error && (
+        <Notice tone="bad" title="Cranes could not be loaded" className="mb-6">
+          {error}
+        </Notice>
+      )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {cranes.map((c) => (
-          <div key={c.id} className="bg-[#030712] border border-[#142340] rounded-2xl p-5 shadow-xl hover:border-blue-500/50 transition-all">
-            <div className="flex justify-between items-start mb-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <GitBranch className="w-4 h-4 text-cyan-400" />
-                  <h3 className="text-sm font-bold text-white font-mono-num">{c.id}</h3>
-                </div>
-                <p className="text-xs text-slate-400 mt-0.5">{c.name}</p>
-              </div>
-              <StatusBadge status={c.status} size="sm" />
-            </div>
-
-            <div className="p-3 bg-[#060D1E] rounded-xl border border-[#142340] mb-4 text-xs font-mono-num space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-500">ASSIGNED QUAY:</span>
-                <span className="font-semibold text-slate-200">{c.assignedBerth}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">OUTREACH:</span>
-                <span className="font-semibold text-slate-200">{c.maxReach}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">SWL CAPACITY:</span>
-                <span className="font-semibold text-slate-200">{c.loadCap}</span>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-[#142340] flex items-center justify-between text-xs font-mono-num">
-              <span className="text-slate-400 flex items-center gap-1">
-                <Activity className="w-3.5 h-3.5 text-cyan-400" />
-                GMPH Speed:
-              </span>
-              <span className="text-sm font-bold text-cyan-300">{c.movesPerHour} moves/hr</span>
-            </div>
+      <div className="grid grid-cols-1 items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_380px]">
+        <Card flush>
+          <div className="relative overflow-x-auto pt-2">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Crane</th>
+                  <th>Berth</th>
+                  <th>Reach</th>
+                  <th>Safe load</th>
+                  <th>Status</th>
+                  <th>Updated (UTC)</th>
+                  <th>
+                    <span className="sr-only">Action</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {cranes.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <div className="font-semibold text-ink">{c.crane_code}</div>
+                      <div className="text-sm whitespace-nowrap">{c.crane_type}</div>
+                    </td>
+                    <td className="font-semibold text-ink">{c.assigned_berth_code || 'None'}</td>
+                    <td className="num whitespace-nowrap">{c.max_reach_rows}</td>
+                    <td className="num whitespace-nowrap">{c.safe_working_load_tons.replace(/ ton$/i, ' t')}</td>
+                    <td>
+                      <StatusBadge status={c.status} size="sm" />
+                    </td>
+                    <td className="num whitespace-nowrap">{formatDateTime(c.updated_at, false)}</td>
+                    <td className="text-right">
+                      <Button variant="secondary" size="sm" aria-label={`Change ${c.crane_code}`} onClick={() => edit(c)}>
+                        Change
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ))}
+        </Card>
+        <Card>
+          <SectionHeader title="Speed" subtitle="Moves an hour, as recorded" />
+          <BarList
+            ariaLabel="Moves per hour by crane"
+            items={cranes.map((c) => ({
+              id: c.id,
+              label: c.crane_code,
+              sublabel: c.assigned_berth_code || 'No berth',
+              value: c.moves_per_hour,
+              display: String(c.moves_per_hour),
+              details: [c.name],
+            }))}
+          />
+        </Card>
       </div>
+
+      <Dialog
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={`Change ${editing?.crane_code ?? ''}`}
+        description={editing?.name}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setEditing(null)}>
+              Cancel
+            </Button>
+            <Button loading={saving} onClick={save}>
+              Save crane
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Select
+            label="Status"
+            id="crane-status"
+            value={form.status}
+            onChange={(e) => setForm({ ...form, status: e.target.value })}
+            options={[
+              { value: 'AVAILABLE', label: 'Available' },
+              { value: 'IN_USE', label: 'In use' },
+              { value: 'OPTIMAL', label: 'Optimal' },
+              { value: 'MAINTENANCE', label: 'Maintenance' },
+            ]}
+          />
+          <Select
+            label="Berth"
+            id="crane-berth"
+            value={form.berth}
+            onChange={(e) => setForm({ ...form, berth: e.target.value })}
+            options={[{ value: '', label: 'No berth' }, ...berths.map((b) => ({ value: b.berth_code, label: b.name }))]}
+          />
+          <Input
+            label="Moves an hour"
+            id="crane-speed"
+            type="number"
+            min={0}
+            max={100}
+            value={form.speed}
+            error={problem || undefined}
+            onChange={(e) => {
+              setForm({ ...form, speed: e.target.value });
+              setProblem('');
+            }}
+          />
+        </div>
+      </Dialog>
     </AppLayout>
   );
 };

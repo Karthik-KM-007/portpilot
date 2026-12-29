@@ -1,107 +1,182 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { usePort } from '../../context/PortContext';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { BarList } from '../../components/charts/BarList';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { Notice } from '../../components/ui/Notice';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SectionHeader } from '../../components/ui/SectionHeader';
-import { Button } from '../../components/ui/Button';
-import { Cpu, CheckCircle2, TrendingUp } from 'lucide-react';
+import { Stat } from '../../components/ui/Stat';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { useLive } from '../../lib/api';
+import { modelReady, type ModelMetrics } from '../../lib/model';
+import { formatDateTime } from '../../lib/format';
+import { berthCode, berthOf, isFree, isOpen, type PredictionLog } from '../../lib/port';
+import { usePredict } from '../../lib/usePredict';
 
 export const PredictionsView: React.FC = () => {
-  const [running, setRunning] = useState(false);
+  const { reports, berths, loading } = usePort();
+  const logs = useLive<PredictionLog[]>('/api/ml/predictions?limit=100');
+  const [model, setModel] = useState<ModelMetrics | null>(null);
+  const { predict, busy, error, inputs } = usePredict();
 
-  const handleSimulate = () => {
-    setRunning(true);
-    setTimeout(() => {
-      setRunning(false);
-    }, 1200);
-  };
+  useEffect(() => {
+    modelReady().then(setModel, () => undefined);
+  }, []);
+
+  if (loading || logs.loading)
+    return (
+      <AppLayout pageTitle="Predictions">
+        <LoadingState label="Loading predictions…" />
+      </AppLayout>
+    );
+
+  // A vessel that is already alongside is no longer waiting
+  const open = reports.filter((r) => isOpen(r) && r.status !== 'BERTHED').sort((a, b) => a.eta.localeCompare(b.eta));
+  const latest = open.flatMap((report) => {
+    const log = logs.data
+      ?.filter((l) => l.report_id === report.id)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
+    return log ? [{ report, log }] : [];
+  });
+  const synthetic = model?.dataset_info.provenance.includes('SYNTHETIC');
 
   return (
-    <AppLayout pageTitle="AI Decision Support & Turnaround Forecasts">
+    <AppLayout pageTitle="Predictions">
       <PageHeader
-        title="AI Decision-Support & Congestion Forecasting"
-        subtitle="Predictive berth allocation, turnaround optimization, and turnaround confidence scoring."
-        badge="Engine: Q-Allocation v1.0"
+        title="Predictions"
+        subtitle="How long each vessel is likely to wait for a berth, from the port's records as they stand."
         actions={
           <Button
-            variant="operational"
-            size="sm"
-            loading={running}
-            icon={<Cpu className="w-3.5 h-3.5" />}
-            onClick={handleSimulate}
+            loading={busy}
+            disabled={open.length === 0}
+            onClick={async () => {
+              await predict(open);
+              await logs.reload();
+            }}
           >
-            RUN AI PREDICTION
+            Run for {open.length} {open.length === 1 ? 'vessel' : 'vessels'}
           </Button>
         }
       />
+      {(error || logs.error) && (
+        <Notice tone="bad" title="Prediction problem" className="mb-6">
+          {error ?? logs.error}
+        </Notice>
+      )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-[#030712] border border-[#142340] rounded-2xl p-5 shadow-xl">
-            <SectionHeader
-              title="Quay Congestion & Turnaround Model"
-              subtitle="72-hour rolling horizon projection"
-            />
-            
-            <div className="p-4 bg-gradient-to-r from-[#0C1E40] to-[#060D1E] border border-blue-500/40 rounded-xl mb-4 flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
-              <div>
-                <h4 className="text-xs font-bold text-white uppercase tracking-wide">Optimal Berth Schedule Detected</h4>
-                <p className="text-xs text-slate-300 mt-0.5">
-                  Allocating Berth B-02 to Evergreen Voyager and Berth B-01 to MSC Isabella minimizes overall waiting time by 
-                  <strong className="text-cyan-300 font-mono-num ml-1">3.4 hours per vessel</strong>.
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-6">
+          {latest.length === 0 ? (
+            <Card flush>
+              <EmptyState title="No predictions yet" description="Run the model once there are vessels waiting to come in." />
+            </Card>
+          ) : (
+            <>
+              <Card>
+                <SectionHeader title="Predicted wait" subtitle="Hours, from the latest run for each vessel" />
+                <BarList
+                  ariaLabel="Predicted waiting hours by vessel"
+                  items={latest.map(({ report, log }) => ({
+                    id: report.id,
+                    label: report.vessel_name,
+                    sublabel: `ETA ${formatDateTime(report.eta, false)}`,
+                    value: log.predicted_waiting_time_hours,
+                    display: `${log.predicted_waiting_time_hours.toFixed(1)} h`,
+                  }))}
+                />
+              </Card>
+              <Card flush>
+                <div className="relative overflow-x-auto pt-2">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Vessel</th>
+                        <th>Congestion</th>
+                        <th>Model score</th>
+                        <th>Berth the model suggests</th>
+                        <th>Run at (UTC)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {latest.map(({ report, log }) => {
+                        const code = berthCode(log.recommended_berth);
+                        const berth = berths.find((b) => b.berth_code === code);
+                        const own = berthOf(report, berths);
+                        const note = !berth
+                          ? ''
+                          : own?.id === berth.id
+                            ? 'already allocated'
+                            : isFree(berth)
+                              ? 'free now'
+                              : 'taken';
+                        return (
+                          <tr key={report.id}>
+                            <td>
+                              <Link
+                                to={`/authority/vessels/${report.id}`}
+                                className="font-semibold text-ink underline-offset-4 hover:text-accent hover:underline"
+                              >
+                                {report.vessel_name}
+                              </Link>
+                            </td>
+                            <td>
+                              <StatusBadge status={log.congestion_level} size="sm" />
+                            </td>
+                            <td className="num">{log.confidence_score_percent}%</td>
+                            <td>
+                              <span className="font-semibold text-ink">{code ?? 'None'}</span>
+                              {note && `, ${note}`}
+                            </td>
+                            <td className="num whitespace-nowrap">{formatDateTime(log.created_at, false)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="border-t border-line px-5 py-3 text-sm text-ink-2">
+                  The model picks a berth from ship size alone, so two ships can get the same one.{' '}
+                  <Link to="/authority/berths" className="text-accent underline underline-offset-2">
+                    Berths
+                  </Link>{' '}
+                  only offers what is free.
                 </p>
-              </div>
-            </div>
-
-            <div className="space-y-3 font-mono-num text-xs">
-              <div className="p-3.5 bg-[#060D1E] rounded-xl border border-[#142340] hover:border-blue-500/40 flex justify-between items-center transition-colors">
-                <div>
-                  <span className="font-bold text-slate-100">Evergreen Voyager (IMO9811001)</span>
-                  <p className="text-[11px] text-slate-400 font-sans mt-0.5">Recommended: Berth B-02 • 3 STS Cranes</p>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-cyan-400">95.4% Confidence</span>
-                  <p className="text-[11px] text-slate-500">18.5h Est. Turnaround</p>
-                </div>
-              </div>
-
-              <div className="p-3.5 bg-[#060D1E] rounded-xl border border-[#142340] hover:border-blue-500/40 flex justify-between items-center transition-colors">
-                <div>
-                  <span className="font-bold text-slate-100">MSC Isabella (IMO9836074)</span>
-                  <p className="text-[11px] text-slate-400 font-sans mt-0.5">Recommended: Berth B-04 • 4 STS Cranes</p>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-cyan-400">92.8% Confidence</span>
-                  <p className="text-[11px] text-slate-500">24.2h Est. Turnaround</p>
-                </div>
-              </div>
-            </div>
-          </div>
+              </Card>
+            </>
+          )}
         </div>
 
         <div className="space-y-6">
-          <div className="bg-[#030712] text-slate-200 border border-[#142340] rounded-2xl p-5 shadow-xl text-xs">
-            <div className="flex items-center gap-2 pb-3 mb-4 border-b border-[#142340]">
-              <TrendingUp className="w-4 h-4 text-cyan-400" />
-              <h3 className="font-bold text-slate-100 uppercase tracking-wider font-mono-num">
-                Optimization Objectives
-              </h3>
-            </div>
-            <div className="space-y-3 text-slate-300">
-              <div className="flex justify-between border-b border-[#142340] pb-2 font-mono-num">
-                <span className="text-slate-400">Average Vessel Wait:</span>
-                <span className="text-cyan-400 font-bold">1.2 hrs (-34%)</span>
-              </div>
-              <div className="flex justify-between border-b border-[#142340] pb-2 font-mono-num">
-                <span className="text-slate-400">Crane Idleness Rate:</span>
-                <span className="text-amber-400 font-bold">4.8%</span>
-              </div>
-              <div className="flex justify-between font-mono-num">
-                <span className="text-slate-400">Yard Shunting Trips:</span>
-                <span className="text-cyan-400 font-bold">-18% Reduction</span>
-              </div>
-            </div>
-          </div>
+          <Card>
+            <SectionHeader title="What the next run will use" />
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
+              <Stat label="Berths taken" value={`${Math.round(inputs.occupancy * 100)}%`} />
+              <Stat label="Cranes in service" value={inputs.cranes} />
+              <Stat label="Yard in use" value={`${Math.round(inputs.yard)}%`} />
+              <Stat label="Wind, live" value={inputs.wind === null ? 'Unavailable, 12 kn assumed' : `${inputs.wind} kn`} />
+            </dl>
+          </Card>
+          {model && (
+            <Card>
+              <SectionHeader title="The model" subtitle={model.selected_model.name} />
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
+                <Stat label="Average error" value={`${Math.round(model.selected_model.metrics.mae_hours * 60)} min`} />
+                <Stat label="R² on test data" value={model.selected_model.metrics.r2_score.toFixed(3)} />
+                <Stat label="Training records" value={model.dataset_info.total_records.toLocaleString()} />
+                <Stat label="Held back to test" value={model.dataset_info.test_samples.toLocaleString()} />
+              </dl>
+              {synthetic && (
+                <Notice tone="warn" title="Trained on generated data" className="mt-5">
+                  These scores come from a simulated queue, not from real port calls. Treat the hours as a guide.
+                </Notice>
+              )}
+            </Card>
+          )}
         </div>
       </div>
     </AppLayout>

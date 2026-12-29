@@ -26,42 +26,25 @@ export const Input: React.FC<InputProps> = ({
   return (
     <div className="w-full">
       {label && (
-        <label
-          htmlFor={inputId}
-          className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5"
-        >
-          {label} {required && <span className="text-rose-400">*</span>}
+        <label htmlFor={inputId} className="mb-1 block text-sm font-semibold text-ink">
+          {label} {required && <span className="text-bad">*</span>}
         </label>
       )}
 
-      <div className="relative flex items-center rounded bg-[#060D1E] border border-[#16294D] focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500/35 transition-colors shadow-2xs">
-        {prefixElement && (
-          <div className="pl-3 pr-2 text-slate-500 text-xs shrink-0 select-none">
-            {prefixElement}
-          </div>
-        )}
-
+      <div className="field" data-invalid={error ? 'true' : undefined}>
+        {prefixElement && <div className="shrink-0 pl-3 text-ink-3 select-none">{prefixElement}</div>}
         <input
           id={inputId}
           required={required}
-          className={`w-full py-2 px-3 text-xs text-slate-100 bg-transparent placeholder-slate-500 focus:outline-none disabled:bg-[#050912] disabled:text-slate-600 ${mono ? 'font-mono-num' : ''} ${className}`}
+          aria-invalid={error ? true : undefined}
+          className={`min-w-0 disabled:text-ink-3 ${mono ? 'num' : ''} ${className}`}
           {...props}
         />
-
-        {suffixElement && (
-          <div className="pr-3 pl-2 text-slate-500 text-xs shrink-0 select-none">
-            {suffixElement}
-          </div>
-        )}
+        {suffixElement && <div className="shrink-0 pr-3 text-sm text-ink-3 select-none">{suffixElement}</div>}
       </div>
 
-      {error && (
-        <p className="mt-1 text-[11px] text-rose-400 font-medium">{error}</p>
-      )}
-
-      {helperText && !error && (
-        <p className="mt-1 text-[11px] text-slate-500">{helperText}</p>
-      )}
+      {error && <p className="mt-1.5 text-sm text-bad">{error}</p>}
+      {helperText && !error && <p className="mt-1.5 text-sm text-ink-2">{helperText}</p>}
     </div>
   );
 };

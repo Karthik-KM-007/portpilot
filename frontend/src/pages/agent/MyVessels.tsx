@@ -3,12 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
 import { AppLayout } from '../../components/layout/AppLayout';
-import { PageHeader } from '../../components/ui/PageHeader';
-import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Button } from '../../components/ui/Button';
-import { LoadingState } from '../../components/ui/LoadingState';
+import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Ship, PlusCircle, Search } from 'lucide-react';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { SearchField } from '../../components/ui/SearchField';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { formatDateTime } from '../../lib/format';
+import { FilePlus2, Ship } from 'lucide-react';
 
 interface Vessel {
   id: number;
@@ -57,90 +60,67 @@ export const MyVessels: React.FC = () => {
 
   if (loading) {
     return (
-      <AppLayout pageTitle="My Declared Vessels">
-        <LoadingState label="Loading Declared Vessels..." />
+      <AppLayout pageTitle="My vessels">
+        <LoadingState label="Loading declared vessels…" />
       </AppLayout>
     );
   }
 
+  const submitButton = (
+    <Button icon={<FilePlus2 className="h-4 w-4" />} onClick={() => navigate('/agent/submit')}>
+      Submit vessel
+    </Button>
+  );
+
   return (
-    <AppLayout pageTitle="My Declared Vessels">
+    <AppLayout pageTitle="My vessels">
       <PageHeader
-        title="My Declared Vessels"
-        subtitle="Tracking log of all voyage manifests submitted to Rotterdam Port Authority."
-        badge={`${vessels.length} Declared`}
-        actions={
-          <Button
-            variant="operational"
-            size="sm"
-            icon={<PlusCircle className="w-3.5 h-3.5" />}
-            onClick={() => navigate('/agent/submit')}
-          >
-            Submit New Vessel
-          </Button>
-        }
+        title="My vessels"
+        subtitle="Voyage manifests submitted to the Rotterdam Port Authority."
+        badge={`${vessels.length} declared`}
+        actions={submitButton}
       />
 
-      <div className="bg-[#030712] border border-[#142340] rounded-xl p-4 mb-4 shadow-xl">
-        <div className="relative w-full max-w-sm">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search my vessels by name, IMO, port..."
+      <Card flush>
+        <div className="p-4">
+          <SearchField
+            className="w-full max-w-sm"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-8 pr-3 py-2 text-xs text-slate-100 border border-[#142340] rounded-lg bg-[#060D1E] placeholder-slate-500 focus:outline-none focus:border-cyan-400 transition-colors"
+            onChange={setSearch}
+            placeholder="Search by name, IMO or port"
           />
         </div>
-      </div>
-
-      <div className="bg-[#030712] border border-[#142340] rounded-xl overflow-hidden shadow-xl">
         {filtered.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+          <div className="relative overflow-x-auto border-t border-line">
+            <table className="data-table">
               <thead>
-                <tr className="border-b border-[#142340] text-slate-400 uppercase tracking-wider font-semibold text-[10px] bg-[#060D1E] font-mono-num select-none">
-                  <th className="py-3 px-4">Vessel Name</th>
-                  <th className="py-3 px-4">IMO Number</th>
-                  <th className="py-3 px-4">Vessel Type</th>
-                  <th className="py-3 px-4">ETA (UTC)</th>
-                  <th className="py-3 px-4">Containers</th>
-                  <th className="py-3 px-4">Route</th>
-                  <th className="py-3 px-4">Dimensions</th>
-                  <th className="py-3 px-4">Port Status</th>
+                <tr>
+                  <th>Vessel</th>
+                  <th>Type</th>
+                  <th>ETA (UTC)</th>
+                  <th>Containers</th>
+                  <th>Route</th>
+                  <th>Length / draft</th>
+                  <th>Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#142340]">
+              <tbody>
                 {filtered.map((v) => (
-                  <tr key={v.id} className="hover:bg-[#081530] transition-colors group">
-                    <td className="py-3.5 px-4 font-semibold text-white group-hover:text-cyan-300 transition-colors">
-                      {v.vessel_name}
+                  <tr key={v.id}>
+                    <td>
+                      <div className="font-semibold text-ink">{v.vessel_name}</div>
+                      <div className="num text-sm text-ink-2">{v.imo_number}</div>
                     </td>
-                    <td className="py-3.5 px-4 font-mono-num text-slate-400 font-medium">
-                      {v.imo_number}
+                    <td>{v.vessel_type}</td>
+                    <td className="num whitespace-nowrap">{formatDateTime(v.eta, false)}</td>
+                    <td className="num whitespace-nowrap">{v.container_count.toLocaleString()} TEU</td>
+                    <td>
+                      {v.origin} to <span className="font-semibold text-ink">{v.destination}</span>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-300">
-                      {v.vessel_type}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono-num text-slate-300">
-                      {new Date(v.eta).toLocaleString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        hour12: false
-                      })}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono-num text-cyan-300 font-bold">
-                      {v.container_count.toLocaleString()} TEU
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-300">
-                      {v.origin} → <span className="font-semibold text-white">{v.destination}</span>
-                    </td>
-                    <td className="py-3.5 px-4 font-mono-num text-slate-400 text-[11px]">
+                    <td className="num whitespace-nowrap">
                       {v.vessel_length}m / {v.vessel_draft}m
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td>
                       <StatusBadge status={v.status} size="sm" />
                     </td>
                   </tr>
@@ -151,21 +131,12 @@ export const MyVessels: React.FC = () => {
         ) : (
           <EmptyState
             title="No vessels found"
-            description="You have not submitted any vessels matching this query."
-            icon={<Ship className="w-5 h-5 text-slate-400" />}
-            action={
-              <Button
-                variant="operational"
-                size="sm"
-                icon={<PlusCircle className="w-3.5 h-3.5" />}
-                onClick={() => navigate('/agent/submit')}
-              >
-                Submit Vessel
-              </Button>
-            }
+            description="You have not submitted any vessels matching this search."
+            icon={<Ship className="h-5 w-5" />}
+            action={submitButton}
           />
         )}
-      </div>
+      </Card>
     </AppLayout>
   );
 };

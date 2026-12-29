@@ -1,26 +1,16 @@
 import React from 'react';
 
-interface LoadingStateProps {
-  label?: string;
-}
-
-export const LoadingState: React.FC<LoadingStateProps> = ({
-  label = 'Loading operational telemetry...'
-}) => {
-  return (
-    <div className="flex flex-col items-center justify-center p-16 text-center">
-      <div className="relative w-12 h-12 mb-4 flex items-center justify-center">
-        <div className="absolute inset-0 rounded-full border border-blue-500/30" />
-        <div className="absolute inset-2 rounded-full border border-cyan-400/50" />
-        <div className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-        <div className="w-2 h-2 rounded-full bg-blue-500" />
+export const LoadingState: React.FC<{ label?: string }> = ({ label = 'Loading…' }) => (
+  <div role="status" aria-live="polite">
+    <span className="sr-only">{label}</span>
+    <div aria-hidden="true">
+      <div className="skeleton h-9 w-72 max-w-full" />
+      <div className="skeleton mt-3 h-4 w-96 max-w-full" />
+      <div className="card mt-7 space-y-4 p-5">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="skeleton h-5" style={{ width: `${96 - i * 9}%` }} />
+        ))}
       </div>
-      <span className="text-xs font-semibold text-slate-300 tracking-wider uppercase">
-        {label}
-      </span>
-      <span className="text-[11px] text-slate-500 mt-1 font-mono-num">
-        ESTABLISHING TELEMETRY STREAM
-      </span>
     </div>
-  );
-};
+  </div>
+);

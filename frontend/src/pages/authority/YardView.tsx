@@ -1,78 +1,241 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { usePort } from '../../context/PortContext';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { OccupancyChart } from '../../components/charts/OccupancyChart';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { Dialog } from '../../components/ui/Dialog';
+import { Input } from '../../components/ui/Input';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { Meter } from '../../components/ui/Meter';
+import { Notice } from '../../components/ui/Notice';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SectionHeader } from '../../components/ui/SectionHeader';
-import { Button } from '../../components/ui/Button';
-import { Warehouse, RefreshCw } from 'lucide-react';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { errorText, useApi } from '../../lib/api';
+import { YARD_LIMIT, yardStatus, yardTotals, type YardBlock } from '../../lib/port';
+
+/** Dry boxes can go in any dry or buffer block. Reefers, dangerous cargo and empties must stay put. */
+const isInterchangeable = (b: YardBlock) => /dry|transshipment/i.test(b.cargo_type);
+
+/** Brings the interchangeable blocks to the same share of capacity, without losing a box to rounding. */
+const planLevelling = (blocks: YardBlock[]) => {
+  const pool = blocks.filter(isInterchangeable);
+  const { used, percent } = yardTotals(pool);
+  let left = used;
+  return pool.map((block, i) => {
+    const target = i === pool.length - 1 ? left : Math.round((block.capacity_teu * percent) / 100);
+    left -= target;
+    return { block, target };
+  });
+};
 
 export const YardView: React.FC = () => {
-  const blocks = [
-    { code: 'BLK-A1', type: 'Reefer Stacks', capacity: 1200, current: 890, density: 74, status: 'NORMAL' },
-    { code: 'BLK-A2', type: 'Dry Containers 40ft', capacity: 3500, current: 2800, density: 80, status: 'NORMAL' },
-    { code: 'BLK-B1', type: 'Dry Containers 20ft', capacity: 4200, current: 3600, density: 85, status: 'WARNING' },
-    { code: 'BLK-B2', type: 'Dangerous Cargo (IMO)', capacity: 800, current: 420, density: 52, status: 'OPTIMAL' },
-    { code: 'BLK-C1', type: 'Transshipment Buffer', capacity: 2500, current: 1950, density: 78, status: 'NORMAL' },
-    { code: 'BLK-C2', type: 'Empty Container Depot', capacity: 5000, current: 3200, density: 64, status: 'OPTIMAL' },
-  ];
+  const { yard, loading, error, reload } = usePort();
+  const send = useApi();
+  const [editing, setEditing] = useState<YardBlock | null>(null);
+  const [amount, setAmount] = useState('');
+  const [levelling, setLevelling] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  const plan = planLevelling(yard);
+  const uneven = plan.some(({ block, target }) => Math.abs(block.current_occupancy_teu - target) > 1);
+  const totals = yardTotals(yard);
+
+  const store = async (changes: { block: YardBlock; target: number }[]) => {
+    setSaving(true);
+    setProblem('');
+    try {
+      for (const { block, target } of changes) {
+        await send('patch', `/api/resources/yard/${block.id}`, {
+          current_occupancy_teu: target,
+          status: yardStatus((target / block.capacity_teu) * 100),
+        });
+      }
+      setEditing(null);
+      setLevelling(false);
+    } catch (err) {
+      setProblem(errorText(err, 'The change could not be saved.'));
+    } finally {
+      await reload();
+      setSaving(false);
+    }
+  };
+
+  const saveCount = () => {
+    const target = Number(amount);
+    if (!editing) return;
+    if (amount === '' || !Number.isInteger(target) || target < 0 || target > editing.capacity_teu) {
+      setProblem(`Enter a whole number from 0 to ${editing.capacity_teu.toLocaleString()}.`);
+      return;
+    }
+    store([{ block: editing, target }]);
+  };
+
+  if (loading)
+    return (
+      <AppLayout pageTitle="Yard">
+        <LoadingState label="Loading the yard…" />
+      </AppLayout>
+    );
 
   return (
-    <AppLayout pageTitle="Container Yard Telemetry">
+    <AppLayout pageTitle="Yard">
       <PageHeader
-        title="Container Yard Capacity & Block Density"
-        subtitle="Real-time RTG crane stacking, TEU ground slots, and dwell time analysis."
-        badge="78% Total Yard Density"
+        title="Container yard"
+        subtitle={`${totals.used.toLocaleString()} of ${totals.capacity.toLocaleString()} TEU stacked.`}
+        badge={`${Math.round(totals.percent)}% in use.`}
         actions={
           <Button
-            variant="secondary"
-            size="sm"
-            icon={<RefreshCw className="w-3.5 h-3.5 text-slate-400" />}
-            onClick={() => alert('Yard slotting updated.')}
+            variant={uneven ? 'primary' : 'secondary'}
+            disabled={!uneven}
+            onClick={() => {
+              setProblem('');
+              setLevelling(true);
+            }}
           >
-            Re-balance Yard
+            {uneven ? 'Level dry blocks' : 'Dry blocks are level'}
           </Button>
         }
       />
+      {error && (
+        <Notice tone="bad" title="The yard could not be loaded" className="mb-6">
+          {error}
+        </Notice>
+      )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-6">
-        {blocks.map((b) => (
-          <div key={b.code} className="bg-[#030712] border border-[#142340] rounded-2xl p-5 shadow-xl hover:border-blue-500/50 transition-all">
-            <div className="flex justify-between items-start mb-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Warehouse className="w-4 h-4 text-cyan-400" />
-                  <h3 className="text-sm font-bold text-white font-mono-num">{b.code}</h3>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <Card>
+          <SectionHeader title="How full each block is" />
+          <OccupancyChart
+            blocks={yard.map((b) => ({
+              code: b.block_code,
+              type: b.cargo_type,
+              density: b.density_percent,
+              current: b.current_occupancy_teu,
+              capacity: b.capacity_teu,
+            }))}
+            threshold={YARD_LIMIT}
+            ariaLabel="Yard occupancy by block"
+          />
+        </Card>
+
+        <Card>
+          <SectionHeader title="Blocks" />
+          <ul className="divide-y divide-line">
+            {yard.map((b) => (
+              <li key={b.id} className="py-3.5 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <div>
+                    <p className="font-semibold">
+                      {b.block_code} <span className="font-normal text-ink-2">{b.cargo_type}</span>
+                    </p>
+                    <p className="num text-sm text-ink-2">
+                      {b.current_occupancy_teu.toLocaleString()} of {b.capacity_teu.toLocaleString()} TEU, {b.density_percent}%
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <StatusBadge status={b.status} size="sm" />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      aria-label={`Update count for ${b.block_code}`}
+                      onClick={() => {
+                        setAmount(String(b.current_occupancy_teu));
+                        setProblem('');
+                        setEditing(b);
+                      }}
+                    >
+                      Update count
+                    </Button>
+                  </div>
                 </div>
-                <p className="text-xs text-slate-400 mt-0.5">{b.type}</p>
-              </div>
-              <span className={`text-[11px] font-mono-num font-bold px-2 py-0.5 rounded border ${
-                b.density > 80 ? 'bg-amber-950/70 text-amber-300 border-amber-800/60' : 'bg-[#060D1E] text-cyan-300 border border-blue-500/40'
-              }`}>
-                {b.density}%
-              </span>
-            </div>
-
-            <div className="w-full bg-[#02050E] rounded-full h-2 my-3 overflow-hidden border border-[#142340]">
-              <div 
-                className={`h-full rounded-full transition-all duration-500 ${b.density > 80 ? 'bg-amber-400' : 'bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400'}`}
-                style={{ width: `${b.density}%` }}
-              />
-            </div>
-
-            <div className="flex justify-between text-xs font-mono-num text-slate-400 pt-2 border-t border-[#142340]">
-              <span>UTILIZATION:</span>
-              <span className="font-bold text-slate-200">{b.current.toLocaleString()} / {b.capacity.toLocaleString()} TEU</span>
-            </div>
-          </div>
-        ))}
+                <div className="mt-2">
+                  <Meter value={b.density_percent} label={`${b.block_code} occupancy`} tone={b.density_percent >= YARD_LIMIT ? 'warn' : 'accent'} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </div>
 
-      <div className="bg-[#030712] border border-[#142340] rounded-2xl p-5 shadow-xl">
-        <SectionHeader title="Yard Optimization Summary" subtitle="Automated stacking algorithm v2.1" />
-        <p className="text-xs text-slate-400">
-          Average TEU dwell time across active yard blocks is currently <strong className="text-cyan-300 font-mono-num">3.2 days</strong>. 
-          Buffer blocks A1 and C1 are cleared for incoming MSC Isabella and Evergreen Voyager cargo discharges.
-        </p>
-      </div>
+      <Dialog
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={`Update ${editing?.block_code ?? ''}`}
+        description={`${editing?.cargo_type ?? ''}, room for ${editing?.capacity_teu.toLocaleString() ?? ''} TEU.`}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setEditing(null)}>
+              Cancel
+            </Button>
+            <Button loading={saving} onClick={saveCount}>
+              Save count
+            </Button>
+          </>
+        }
+      >
+        <Input
+          label="TEU in the block now"
+          id="yard-count"
+          type="number"
+          min={0}
+          max={editing?.capacity_teu}
+          value={amount}
+          error={problem || undefined}
+          onChange={(e) => {
+            setAmount(e.target.value);
+            setProblem('');
+          }}
+        />
+      </Dialog>
+
+      <Dialog
+        open={levelling}
+        onClose={() => setLevelling(false)}
+        title="Level the dry blocks"
+        description="Dry and buffer blocks end up equally full. Reefer, dangerous and empty blocks stay as they are. Save this once the boxes have been moved."
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setLevelling(false)}>
+              Cancel
+            </Button>
+            <Button loading={saving} onClick={() => store(plan)}>
+              Record moves
+            </Button>
+          </>
+        }
+      >
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th className="!pl-0">Block</th>
+              <th>Now</th>
+              <th>After</th>
+              <th className="!pr-0">Move</th>
+            </tr>
+          </thead>
+          <tbody>
+            {plan.map(({ block, target }) => {
+              const change = target - block.current_occupancy_teu;
+              return (
+                <tr key={block.id} className="num">
+                  <td className="!pl-0 font-semibold text-ink">{block.block_code}</td>
+                  <td>{block.current_occupancy_teu.toLocaleString()}</td>
+                  <td>{target.toLocaleString()}</td>
+                  <td className="!pr-0">{change === 0 ? 'None' : `${Math.abs(change).toLocaleString()} ${change > 0 ? 'in' : 'out'}`}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {problem && (
+          <Notice tone="bad" className="mt-4">
+            {problem}
+          </Notice>
+        )}
+      </Dialog>
     </AppLayout>
   );
 };

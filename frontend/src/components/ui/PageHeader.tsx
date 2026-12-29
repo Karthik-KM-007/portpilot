@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 
 interface PageHeaderProps {
   title: string;
@@ -8,44 +9,32 @@ interface PageHeaderProps {
   breadcrumbs?: { label: string; href?: string }[];
 }
 
-export const PageHeader: React.FC<PageHeaderProps> = ({
-  title,
-  subtitle,
-  badge,
-  actions,
-  breadcrumbs,
-}) => {
-  return (
-    <div className="mb-6 pb-4 border-b border-[#192742] flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div>
-        {breadcrumbs && breadcrumbs.length > 0 && (
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5 font-medium">
-            {breadcrumbs.map((crumb, idx) => (
-              <React.Fragment key={idx}>
-                {idx > 0 && <span>/</span>}
-                {crumb.href ? (
-                  <a href={crumb.href} className="hover:text-slate-300 transition-colors">
-                    {crumb.label}
-                  </a>
-                ) : (
-                  <span className="text-slate-400">{crumb.label}</span>
-                )}
-              </React.Fragment>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl font-bold text-slate-100 tracking-tight">{title}</h1>
-          {badge && (
-            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-[#121E38] text-slate-300 border border-[#1E2E4A] uppercase tracking-wider font-mono-num">
-              {badge}
-            </span>
-          )}
-        </div>
-        {subtitle && <p className="text-xs text-slate-400 mt-1">{subtitle}</p>}
-      </div>
-
-      {actions && <div className="flex items-center gap-2.5 shrink-0">{actions}</div>}
+export const PageHeader: React.FC<PageHeaderProps> = ({ title, subtitle, badge, actions, breadcrumbs }) => (
+  <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <div className="min-w-0">
+      {breadcrumbs && breadcrumbs.length > 0 && (
+        <nav aria-label="Breadcrumb" className="mb-1.5 flex items-center gap-2 text-sm text-ink-2">
+          {breadcrumbs.map((crumb, idx) => (
+            <React.Fragment key={idx}>
+              {idx > 0 && <span aria-hidden="true">/</span>}
+              {crumb.href ? (
+                <Link to={crumb.href} className="text-accent underline-offset-4 hover:underline">
+                  {crumb.label}
+                </Link>
+              ) : (
+                <span>{crumb.label}</span>
+              )}
+            </React.Fragment>
+          ))}
+        </nav>
+      )}
+      <h1 className="hull text-[30px] leading-[1.15] sm:text-[36px]">{title}</h1>
+      {(subtitle || badge) && (
+        <p className="mt-2 max-w-[72ch] text-ink-2">
+          {subtitle} {badge && <span className="num font-semibold text-ink">{badge}</span>}
+        </p>
+      )}
     </div>
-  );
-};
+    {actions && <div className="no-print flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+  </div>
+);

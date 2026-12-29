@@ -1,238 +1,278 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import axios from 'axios';
-import { useAuth } from '../../context/AuthContext';
+import React, { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { usePort } from '../../context/PortContext';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { useBerthActions } from '../../components/port/useBerthActions';
+import { ReportHistory } from '../../components/report/ReportHistory';
+import { DetailGrid, ReportSections, type Report } from '../../components/report/ReportSections';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { Dialog } from '../../components/ui/Dialog';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Input } from '../../components/ui/Input';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { Notice } from '../../components/ui/Notice';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SectionHeader } from '../../components/ui/SectionHeader';
+import { Select } from '../../components/ui/Select';
+import { Stat } from '../../components/ui/Stat';
 import { StatusBadge } from '../../components/ui/StatusBadge';
-import { Button } from '../../components/ui/Button';
-import { LoadingState } from '../../components/ui/LoadingState';
-import { ArrowLeft, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { errorText, useApi, useLive } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
+import type { HistoryEntry } from '../../lib/history';
+import { berthOf, fits, fittingBerths, isOpen } from '../../lib/port';
+import { usePredict } from '../../lib/usePredict';
 
-interface Report {
-  id: number;
-  report_number: string;
-  status: string;
-  receiver_port: string;
-  sender: { name: string; email: string } | null;
-  vessel_name: string;
-  imo_number: string;
-  vessel_type: string;
-  vessel_length: number | null;
-  vessel_draft: number | null;
-  flag: string | null;
-  origin_port: string;
-  destination_port: string;
-  eta: string;
-  etd: string | null;
-  total_containers: number;
-  import_containers: number;
-  export_containers: number;
-  reefer_containers: number;
-  hazardous_containers: number;
-  created_at: string;
-  sent_at: string | null;
-  updated_at: string | null;
-}
+const DECISIONS = {
+  ACCEPTED: { label: 'Accept report', variant: 'primary', title: 'Accept this report?' },
+  CHANGES_REQUESTED: { label: 'Request changes', variant: 'caution', title: 'Request changes?' },
+  REJECTED: { label: 'Reject report', variant: 'danger', title: 'Reject this report?' },
+} as const;
 
-const Field: React.FC<{ label: string; value?: string | number | null }> = ({ label, value }) => (
-  <div>
-    <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5">{label}</dt>
-    <dd className="text-sm font-medium text-slate-100 font-mono-num">{value ?? '—'}</dd>
-  </div>
-);
+type Decision = keyof typeof DECISIONS;
 
 export const VesselDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const [report, setReport] = useState<Report | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
-  const { token } = useAuth();
+  const { data: report, loading, reload } = useLive<Report>(`/api/reports/${id}`);
+  const history = useLive<HistoryEntry[]>(`/api/reports/${id}/history`);
+  const port = usePort();
+  const send = useApi();
+  const berthing = useBerthActions();
+  const prediction = usePredict();
   const navigate = useNavigate();
+  const [decision, setDecision] = useState<Decision | null>(null);
+  // The version on screen when the decision was opened, in case the agent changes it meanwhile
+  const [seen, setSeen] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [berthChoice, setBerthChoice] = useState('');
 
-  useEffect(() => {
-    const fetchReport = async () => {
-      try {
-        const res = await axios.get(`http://localhost:8000/api/reports/${id}`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        setReport(res.data);
-      } catch (err) {
-        console.error('Error fetching report:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchReport();
-  }, [id, token]);
-
-  const handleAction = async (status: string) => {
-    setActionLoading(true);
-    try {
-      const res = await axios.patch(
-        `http://localhost:8000/api/reports/${id}/status`,
-        { status },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      setReport(res.data);
-    } catch (err) {
-      console.error('Error updating status:', err);
-      alert('Failed to update status.');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  if (loading || !report) {
+  if (loading || port.loading) {
     return (
-      <AppLayout pageTitle="Review Report">
-        <LoadingState label="Retrieving Vessel Arrival Report..." />
+      <AppLayout pageTitle="Report">
+        <LoadingState label="Loading the arrival report…" />
       </AppLayout>
     );
   }
 
-  const fmt = (dt: string | null) =>
-    dt
-      ? new Date(dt).toLocaleString('en-GB', {
-          day: 'numeric', month: 'short', year: 'numeric',
-          hour: '2-digit', minute: '2-digit', hour12: false,
-        })
-      : '—';
+  if (!report) {
+    return (
+      <AppLayout pageTitle="Report">
+        <Card flush>
+          <EmptyState
+            title="Report not available"
+            description="It may not exist, or it may be addressed to another port."
+            action={
+              <Button variant="secondary" size="sm" onClick={() => navigate('/authority/vessels')}>
+                Back to arrivals
+              </Button>
+            }
+          />
+        </Card>
+      </AppLayout>
+    );
+  }
+
+  const decide = async (status: Decision) => {
+    setSaving(true);
+    setProblem('');
+    try {
+      await send('patch', `/api/reports/${report.id}/status`, { status, notes: note.trim() || null, seen_updated_at: seen });
+      await Promise.all([reload(), history.reload(), port.reload()]);
+      setDecision(null);
+      setNote('');
+    } catch (err) {
+      setProblem(errorText(err, 'The decision could not be saved. Try again.'));
+      await Promise.all([reload(), history.reload()]);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const undecided = ['SENT', 'UNDER_REVIEW', 'CHANGES_REQUESTED'].includes(report.status);
+  const berth = berthOf(report, port.berths);
+  const options = fittingBerths(report, port.berths);
+  const chosen = options.find((b) => b.berth_code === berthChoice) ?? options[0];
+  const able = port.berths.filter((b) => fits(report, b)).map((b) => b.berth_code);
 
   return (
-    <AppLayout pageTitle={`Report: ${report.report_number}`}>
+    <AppLayout pageTitle={report.vessel_name}>
       <PageHeader
-        title={`${report.report_number} — ${report.vessel_name}`}
-        subtitle="Vessel Arrival Report Review"
-        breadcrumbs={[
-          { label: 'Incoming Reports', href: '/authority/vessels' },
-          { label: report.report_number }
-        ]}
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<ArrowLeft className="w-3.5 h-3.5 text-[#8693A4]" />}
-              onClick={() => navigate('/authority/vessels')}
-            >
-              Back to Queue
-            </Button>
-            <StatusBadge status={report.status === 'SENT' ? 'NEW' : report.status} size="md" />
-          </div>
-        }
+        title={report.vessel_name}
+        breadcrumbs={[{ label: 'Arrivals', href: '/authority/vessels' }, { label: report.report_number }]}
+        actions={<StatusBadge status={report.status === 'SENT' ? 'NEW' : report.status} />}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Main report sections */}
-        <div className="lg:col-span-2 space-y-6">
-
-          {/* Report Information */}
-          <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
-            <SectionHeader title="Report Information" />
-            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4 pt-2">
-              <Field label="Report ID" value={report.report_number} />
-              <Field label="Submitted By" value={report.sender?.name} />
-              <Field label="Agent Email" value={report.sender?.email} />
-              <Field label="Submitted At" value={fmt(report.sent_at)} />
-              <Field label="Last Updated" value={fmt(report.updated_at)} />
-              <Field label="Destination" value={report.receiver_port} />
-            </dl>
-          </div>
-
-          {/* Vessel Information */}
-          <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
-            <SectionHeader title="Vessel Information" />
-            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4 pt-2">
-              <Field label="Vessel Name" value={report.vessel_name} />
-              <Field label="IMO Number" value={report.imo_number} />
-              <Field label="Vessel Type" value={report.vessel_type} />
-              <Field label="Length (m)" value={report.vessel_length} />
-              <Field label="Draft (m)" value={report.vessel_draft} />
-              <Field label="Flag State" value={report.flag} />
-            </dl>
-          </div>
-
-          {/* Voyage Information */}
-          <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
-            <SectionHeader title="Voyage Information" />
-            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4 pt-2">
-              <Field label="Origin Port" value={report.origin_port} />
-              <Field label="Destination Port" value={report.destination_port} />
-              <Field label="ETA" value={fmt(report.eta)} />
-              <Field label="ETD" value={fmt(report.etd)} />
-            </dl>
-          </div>
-
-          {/* Cargo Information */}
-          <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
-            <SectionHeader title="Cargo Information" />
-            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4 pt-2">
-              <Field label="Total Containers" value={`${report.total_containers?.toLocaleString() ?? 0} TEU`} />
-              <Field label="Import" value={`${report.import_containers ?? 0} TEU`} />
-              <Field label="Export" value={`${report.export_containers ?? 0} TEU`} />
-              <Field label="Reefer" value={`${report.reefer_containers ?? 0} TEU`} />
-              <Field label="Hazardous" value={`${report.hazardous_containers ?? 0} TEU`} />
-            </dl>
-          </div>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-6 max-lg:order-2">
+          <Card>
+            <SectionHeader title="Report" />
+            <DetailGrid>
+              <Stat label="Report ID" value={report.report_number} />
+              <Stat label="Submitted by" value={report.sender?.name} />
+              <Stat label="Agent email" value={report.sender?.email} />
+              <Stat label="Submitted (UTC)" value={formatDateTime(report.sent_at)} />
+              <Stat label="Last updated (UTC)" value={formatDateTime(report.updated_at)} />
+              <Stat label="Port" value={report.receiver_port} />
+            </DetailGrid>
+          </Card>
+          <ReportSections report={report} />
+          <ReportHistory history={history} />
         </div>
 
-        {/* Right: Actions sidebar */}
-        <div className="space-y-6">
-          <div className="bg-[#030712] border border-[#142340] rounded-xl p-5 shadow-xl">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-white mb-4 pb-2 border-b border-[#142340]">
-              Review Actions
-            </h3>
-            
-            {report.status === 'ACCEPTED' ? (
-              <div className="text-center p-4 bg-blue-950/70 border border-blue-600/60 rounded-xl text-sm text-cyan-300">
-                <CheckCircle className="w-8 h-8 text-cyan-400 mx-auto mb-2" />
-                <p className="font-semibold text-white">Report Accepted</p>
-                <p className="text-xs text-slate-300 mt-1">This arrival has been cleared.</p>
+        <div className="no-print space-y-6 lg:sticky lg:top-6">
+          {undecided && (
+            <Card>
+              <SectionHeader title="Decision" />
+              {report.status === 'CHANGES_REQUESTED' && (
+                <p className="mb-4 text-ink-2">Changes were requested. You can still accept or reject this version.</p>
+              )}
+              <div className="space-y-2.5">
+                {(Object.keys(DECISIONS) as Decision[])
+                  .filter((d) => d !== report.status)
+                  .map((d) => (
+                    <Button key={d} variant={DECISIONS[d].variant} className="w-full" onClick={() => {
+                        setSeen(report.updated_at);
+                        setDecision(d);
+                      }}>
+                      {DECISIONS[d].label}
+                    </Button>
+                  ))}
               </div>
-            ) : report.status === 'REJECTED' ? (
-              <div className="text-center p-4 bg-rose-950/70 border border-rose-800/60 rounded-xl text-sm text-rose-300">
-                <XCircle className="w-8 h-8 text-rose-400 mx-auto mb-2" />
-                <p className="font-semibold text-white">Report Rejected</p>
-                <p className="text-xs text-rose-300 mt-1">This arrival has been denied.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-xs text-slate-400 mb-4">
-                  Please review the submitted manifest information. You can accept, reject, or request modifications from the shipping agent.
+            </Card>
+          )}
+
+          {(report.status === 'ACCEPTED' || berth) && (
+            <Card>
+              <SectionHeader title="Berth" />
+              {berth ? (
+                <>
+                  <p className="hull text-[28px] leading-8">{berth.berth_code}</p>
+                  <p className="mt-1 mb-4 text-ink-2">
+                    {berth.name}, {berth.status === 'IN_USE' ? 'alongside' : 'vessel expected'}
+                  </p>
+                  <Button variant="secondary" className="w-full" onClick={() => navigate('/authority/berths')}>
+                    Manage berths
+                  </Button>
+                </>
+              ) : chosen ? (
+                <div className="space-y-4">
+                  <Select
+                    label="Free berths it fits"
+                    id="berth"
+                    value={chosen.berth_code}
+                    onChange={(e) => setBerthChoice(e.target.value)}
+                    options={options.map((b) => ({
+                      value: b.berth_code,
+                      label: `${b.berth_code}, ${b.length_meters} m long, ${b.depth_meters} m deep`,
+                    }))}
+                  />
+                  <Button
+                    className="w-full"
+                    loading={berthing.busy}
+                    onClick={async () => {
+                      await berthing.allocate([{ report, berth: chosen }]);
+                      await Promise.all([reload(), history.reload()]);
+                    }}
+                  >
+                    Allocate {chosen.berth_code}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-ink-2">
+                  {able.length ? `Only ${able.join(' and ')} can take this ship, and it is not free.` : 'No berth is long and deep enough for this ship.'}
                 </p>
-                <Button
-                  className="w-full justify-center bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-bold shadow-md border border-cyan-400/30"
-                  icon={<CheckCircle className="w-4 h-4" />}
-                  onClick={() => handleAction('ACCEPTED')}
-                  loading={actionLoading}
-                >
-                  ACCEPT REPORT
-                </Button>
-                
-                <Button
-                  className="w-full justify-center bg-[#060D1E] text-amber-300 border border-amber-500/40 hover:bg-amber-950/40"
-                  icon={<AlertCircle className="w-4 h-4" />}
-                  onClick={() => handleAction('CHANGES_REQUESTED')}
-                  loading={actionLoading}
-                >
-                  REQUEST CHANGES
-                </Button>
-                
-                <Button
-                  className="w-full justify-center bg-[#060D1E] text-rose-400 border border-rose-500/40 hover:bg-rose-950/40"
-                  icon={<XCircle className="w-4 h-4" />}
-                  onClick={() => handleAction('REJECTED')}
-                  loading={actionLoading}
-                >
-                  REJECT REPORT
-                </Button>
-              </div>
+              )}
+              {berthing.error && (
+                <Notice tone="bad" title="Not saved" className="mt-4">
+                  {berthing.error}
+                </Notice>
+              )}
+            </Card>
+          )}
+
+          {report.status === 'REJECTED' && (
+            <Notice tone="bad" title="Report rejected">
+              This arrival was turned down.
+            </Notice>
+          )}
+          {report.status === 'COMPLETED' && (
+            <Notice tone="good" title="Departed">
+              This port call is complete.
+            </Notice>
+          )}
+
+          <Card>
+            <SectionHeader title="Predicted wait" />
+            {report.predicted_wait_hours !== null ? (
+              <>
+                <p className="num hull text-[28px] leading-8">{report.predicted_wait_hours.toFixed(1)} h</p>
+                <p className="mt-1 text-ink-2">
+                  {report.congestion_level && `${report.congestion_level.charAt(0)}${report.congestion_level.slice(1).toLowerCase()} congestion`}
+                </p>
+              </>
+            ) : (
+              <p className="text-ink-2">Not predicted yet.</p>
             )}
-          </div>
+            {isOpen(report) && report.status !== 'BERTHED' && (
+              <Button
+                variant="secondary"
+                className="mt-4 w-full"
+                loading={prediction.busy}
+                onClick={async () => {
+                  await prediction.predict([report]);
+                  await reload();
+                }}
+              >
+                Run with current conditions
+              </Button>
+            )}
+            {prediction.error && (
+              <Notice tone="bad" className="mt-4">
+                {prediction.error}
+              </Notice>
+            )}
+          </Card>
         </div>
       </div>
+
+      <Dialog
+        open={decision !== null}
+        onClose={() => {
+          setDecision(null);
+          setProblem('');
+        }}
+        title={decision ? DECISIONS[decision].title : ''}
+        description={`${report.vessel_name}, ${report.report_number}. ${report.sender?.name ?? 'The agent'} sees the new status straight away.`}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDecision(null);
+                setProblem('');
+              }}
+            >
+              Cancel
+            </Button>
+            {decision && (
+              <Button variant={DECISIONS[decision].variant} loading={saving} onClick={() => decide(decision)}>
+                {DECISIONS[decision].label}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <Input
+          label="Note to the agent (optional)"
+          id="decision-note"
+          value={note}
+          error={problem || undefined}
+          helperText="The agent sees this, and it stays in the report's history."
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </Dialog>
     </AppLayout>
   );
 };

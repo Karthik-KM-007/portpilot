@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AppShell } from './components/layout/AppShell';
 import Login from './pages/Login';
 
 // Agent Views
@@ -9,6 +10,7 @@ import { AgentProfile } from './pages/agent/AgentProfile';
 import CreateReport from './pages/agent/CreateReport';
 import MyReports from './pages/agent/MyReports';
 import AgentReportView from './pages/agent/AgentReportView';
+import EditReport from './pages/agent/EditReport';
 
 // Authority Views
 import AuthorityOverview from './pages/authority/Dashboard';
@@ -30,8 +32,10 @@ const ProtectedRoute = ({
   const { user, isAuthenticated } = useAuth();
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (user?.role !== allowedRole) {
-    return <Navigate to={user?.role === 'SHIPPING_AGENT' ? '/agent' : '/authority'} replace />;
+  // After a refresh the sign-in is known a moment before the role is. Wait for it.
+  if (!user) return null;
+  if (user.role !== allowedRole) {
+    return <Navigate to={user.role === 'SHIPPING_AGENT' ? '/agent' : '/authority'} replace />;
   }
 
   return <>{children}</>;
@@ -46,7 +50,7 @@ const AppRoutes = () => {
       <Route
         path="/"
         element={
-          isAuthenticated ? (
+          isAuthenticated && !user ? null : isAuthenticated ? (
             <Navigate to={user?.role === 'SHIPPING_AGENT' ? '/agent' : '/authority'} replace />
           ) : (
             <Navigate to="/login" replace />
@@ -56,127 +60,39 @@ const AppRoutes = () => {
 
       {/* Shipping Agent Routes */}
       <Route
-        path="/agent"
         element={
           <ProtectedRoute allowedRole="SHIPPING_AGENT">
-            <AgentDashboard />
+            <AppShell />
           </ProtectedRoute>
         }
-      />
-      <Route
-        path="/agent/create-report"
-        element={
-          <ProtectedRoute allowedRole="SHIPPING_AGENT">
-            <CreateReport />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/agent/submit"
-        element={
-          <ProtectedRoute allowedRole="SHIPPING_AGENT">
-            <CreateReport />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/agent/my-reports"
-        element={
-          <ProtectedRoute allowedRole="SHIPPING_AGENT">
-            <MyReports />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/agent/my-vessels"
-        element={
-          <ProtectedRoute allowedRole="SHIPPING_AGENT">
-            <MyReports />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/agent/reports/:id"
-        element={
-          <ProtectedRoute allowedRole="SHIPPING_AGENT">
-            <AgentReportView />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/agent/profile"
-        element={
-          <ProtectedRoute allowedRole="SHIPPING_AGENT">
-            <AgentProfile />
-          </ProtectedRoute>
-        }
-      />
+      >
+        <Route path="/agent" element={<AgentDashboard />} />
+        <Route path="/agent/create-report" element={<CreateReport />} />
+        <Route path="/agent/submit" element={<CreateReport />} />
+        <Route path="/agent/my-reports" element={<MyReports />} />
+        <Route path="/agent/my-vessels" element={<MyReports />} />
+        <Route path="/agent/reports/:id/edit" element={<EditReport />} />
+        <Route path="/agent/reports/:id" element={<AgentReportView />} />
+        <Route path="/agent/profile" element={<AgentProfile />} />
+      </Route>
 
       {/* Port Authority Routes */}
       <Route
-        path="/authority"
         element={
           <ProtectedRoute allowedRole="PORT_AUTHORITY">
-            <AuthorityOverview />
+            <AppShell />
           </ProtectedRoute>
         }
-      />
-      <Route
-        path="/authority/vessels"
-        element={
-          <ProtectedRoute allowedRole="PORT_AUTHORITY">
-            <IncomingVessels />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/authority/vessels/:id"
-        element={
-          <ProtectedRoute allowedRole="PORT_AUTHORITY">
-            <VesselDetails />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/authority/berths"
-        element={
-          <ProtectedRoute allowedRole="PORT_AUTHORITY">
-            <BerthsView />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/authority/cranes"
-        element={
-          <ProtectedRoute allowedRole="PORT_AUTHORITY">
-            <CranesView />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/authority/yard"
-        element={
-          <ProtectedRoute allowedRole="PORT_AUTHORITY">
-            <YardView />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/authority/predictions"
-        element={
-          <ProtectedRoute allowedRole="PORT_AUTHORITY">
-            <PredictionsView />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/authority/history"
-        element={
-          <ProtectedRoute allowedRole="PORT_AUTHORITY">
-            <HistoryView />
-          </ProtectedRoute>
-        }
-      />
+      >
+        <Route path="/authority" element={<AuthorityOverview />} />
+        <Route path="/authority/vessels" element={<IncomingVessels />} />
+        <Route path="/authority/vessels/:id" element={<VesselDetails />} />
+        <Route path="/authority/berths" element={<BerthsView />} />
+        <Route path="/authority/cranes" element={<CranesView />} />
+        <Route path="/authority/yard" element={<YardView />} />
+        <Route path="/authority/predictions" element={<PredictionsView />} />
+        <Route path="/authority/history" element={<HistoryView />} />
+      </Route>
 
       {/* Catch-all fallback */}
       <Route path="*" element={<Navigate to="/" replace />} />
