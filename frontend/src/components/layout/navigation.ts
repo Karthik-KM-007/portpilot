@@ -13,6 +13,7 @@ export const AUTHORITY_NAV: NavItem[] = [
   { to: '/authority/yard', label: 'Yard' },
   { to: '/authority/predictions', label: 'Predictions' },
   { to: '/authority/history', label: 'History' },
+  { to: '/authority/records', label: 'Port records' },
 ];
 
 export const AGENT_NAV: NavItem[] = [

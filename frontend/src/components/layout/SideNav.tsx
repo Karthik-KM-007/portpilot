@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Anchor, Boxes, Clock3, FilePlus2, FileText, LogOut, Menu, Ship, Sparkles, UserRound, Waves, X, type LucideIcon } from 'lucide-react';
+import { Anchor, Boxes, ChartColumn, Clock3, FilePlus2, FileText, LogOut, Menu, Ship, Sparkles, UserRound, Waves, X, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useConditions } from '../../lib/harbour';
 import { AlertsBell } from './AlertsBell';
@@ -16,6 +16,7 @@ const ICONS: Record<string, LucideIcon | typeof Crane> = {
   Yard: Boxes,
   Predictions: Sparkles,
   History: Clock3,
+  'Port records': ChartColumn,
   Overview: Waves,
   'My reports': FileText,
   'New report': FilePlus2,
@@ -116,10 +117,10 @@ export const SideNav: React.FC = () => {
             )}
           </dl>
           <div className="flex items-center justify-between gap-2 border-t border-white/12 pt-4 pl-2">
-            <span className="min-w-0">
+            <Link to={authority ? '/authority/profile' : '/agent/profile'} title="Your account" className="min-w-0 rounded-badge hover:underline">
               <span className="block text-sm">{authority ? 'Port authority' : 'Shipping agent'}</span>
               <span className="block truncate text-[13px] text-ink-2">{user?.email}</span>
-            </span>
+            </Link>
             <button type="button" onClick={logout} aria-label="Sign out" title="Sign out" className={round}>
               <LogOut className="h-[17px] w-[17px]" />
             </button>

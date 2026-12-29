@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 
-/** Set VITE_API_URL when the backend runs on another port, for example beside another app on 8000. */
-export const API: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
+/** Set VITE_API_URL when the backend runs somewhere else. */
+export const API: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8001';
 
 /** The API's own explanation of a failure, or a plain fallback. */
 export const errorText = (err: unknown, fallback: string) => {
@@ -40,8 +40,11 @@ export interface Live<T> {
   reload: () => Promise<void>;
 }
 
-/** Loads records from the API and refreshes them every 30 seconds while the tab is visible. */
-export const useLive = <T,>(path: string | null): Live<T> => {
+/**
+ * Loads records from the API and refreshes them every 10 seconds, and at once when the tab is looked at again.
+ * Pass false as the second value for records that never change.
+ */
+export const useLive = <T,>(path: string | null, refreshing = true): Live<T> => {
   const send = useApi();
   const { logout } = useAuth();
   const [data, setData] = useState<T | null>(null);
@@ -66,9 +69,17 @@ export const useLive = <T,>(path: string | null): Live<T> => {
 
   useEffect(() => {
     reload();
-    const timer = setInterval(() => document.visibilityState === 'visible' && reload(), 30_000);
-    return () => clearInterval(timer);
-  }, [reload]);
+    if (!refreshing) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') reload();
+    };
+    const timer = setInterval(refresh, 10_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [reload, refreshing]);
 
   return { data, error, loading, reload };
 };

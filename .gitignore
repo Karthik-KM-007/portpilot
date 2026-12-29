@@ -48,3 +48,7 @@ desktop.ini
 # Temporary files
 *.tmp
 *.bak
+
+# Local database copies and the key that signs sign-ins
+*.db-journal
+backend/.jwt_secret

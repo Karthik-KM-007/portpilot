@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { usePort } from '../../context/PortContext';
-import { errorText, useApi } from '../../lib/api';
+import { errorText, useApi, useLive } from '../../lib/api';
 import { modelReady } from '../../lib/model';
 import type { Report } from '../../components/report/ReportSections';
 import { AppLayout } from '../../components/layout/AppLayout';
@@ -77,6 +77,9 @@ const CreateReport: React.FC<{ editing?: Report }> = ({ editing }) => {
   const [error, setError] = useState('');
   const send = useApi();
   const { reload } = usePort();
+  // Only ports with an authority on PortPilot, so a report always has somebody to receive it
+  const ports = useLive<string[]>('/api/ports').data ?? ['Rotterdam'];
+  const destinations = ports.includes(form.destination_port) ? ports : [form.destination_port, ...ports];
   const navigate = useNavigate();
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -226,7 +229,14 @@ const CreateReport: React.FC<{ editing?: Report }> = ({ editing }) => {
           <SectionHeader title="Voyage" subtitle="Route and timetable" />
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-x-4 gap-y-5">
             <Input label="Origin port" name="origin_port" placeholder="e.g. Singapore" value={form.origin_port} onChange={handleChange} required />
-            <Input label="Destination port" name="destination_port" placeholder="e.g. Rotterdam" value={form.destination_port} onChange={handleChange} required />
+            <Select
+              label="Destination port"
+              name="destination_port"
+              value={form.destination_port}
+              onChange={handleChange}
+              required
+              options={destinations.map((port) => ({ value: port, label: port }))}
+            />
             <Input label="ETA (UTC)" id="eta" name="eta" type="datetime-local" value={form.eta} onChange={handleChange} required />
             <Input label="ETD (UTC, optional)" id="etd" name="etd" type="datetime-local" value={form.etd} onChange={handleChange} />
           </div>

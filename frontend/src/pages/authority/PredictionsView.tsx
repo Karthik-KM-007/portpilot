@@ -97,7 +97,6 @@ export const PredictionsView: React.FC = () => {
                       <tr>
                         <th>Vessel</th>
                         <th>Congestion</th>
-                        <th>Model score</th>
                         <th>Berth the model suggests</th>
                         <th>Run at (UTC)</th>
                       </tr>
@@ -127,7 +126,6 @@ export const PredictionsView: React.FC = () => {
                             <td>
                               <StatusBadge status={log.congestion_level} size="sm" />
                             </td>
-                            <td className="num">{log.confidence_score_percent}%</td>
                             <td>
                               <span className="font-semibold text-ink">{code ?? 'None'}</span>
                               {note && `, ${note}`}

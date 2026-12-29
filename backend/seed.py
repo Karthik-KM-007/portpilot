@@ -9,15 +9,23 @@ sys.path.insert(0, curr_dir)
 sys.path.insert(0, os.path.abspath(os.path.join(curr_dir, "..", "ml")))
 
 from database import SessionLocal, engine, get_db_engine_type
+import migrate
 import models
 from auth import get_password_hash
 
-def seed_db():
+def seed_db(reset: bool = False):
+    """Fills an empty database with the demo port. With reset, deletes everything in it first."""
     print(f"Initializing database ({get_db_engine_type().upper()})...")
-    models.Base.metadata.drop_all(bind=engine)
-    models.Base.metadata.create_all(bind=engine)
+    if reset:
+        migrate.back_up(engine)
+        models.Base.metadata.drop_all(bind=engine)
+    migrate.upgrade(engine)
 
     db = SessionLocal()
+    if db.query(models.User).count():
+        db.close()
+        print("This database already has data, so nothing was changed. Use --reset to delete it and start again.")
+        return
     now = datetime.now(timezone.utc)
 
     try:
@@ -403,4 +411,4 @@ def seed_db():
         db.close()
 
 if __name__ == "__main__":
-    seed_db()
+    seed_db(reset="--reset" in sys.argv)

@@ -1,4 +1,6 @@
-from sqlalchemy import Column, Integer, Float, String, DateTime, ForeignKey, Enum, Boolean, Text
+from sqlalchemy import (
+    Boolean, CheckConstraint, Column, Date, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text,
+)
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from database import Base
@@ -260,3 +262,81 @@ class ReportStatusHistory(Base):
     # Relationships
     report = relationship("VesselArrivalReport", back_populates="status_history")
     changed_by_user = relationship("User", foreign_keys=[changed_by_id])
+
+# ---------------------------------------------------------------------------
+# Berth Visits: one row each time a report's vessel is given a berth
+# ---------------------------------------------------------------------------
+
+class BerthVisit(Base):
+    __tablename__ = "berth_visits"
+    __table_args__ = (Index("ix_berth_visits_report", "report_id", "allocated_at"),)
+
+    id = Column(Integer, primary_key=True)
+    report_id = Column(Integer, ForeignKey("vessel_arrival_reports.id", ondelete="CASCADE"), nullable=False)
+    berth_id = Column(Integer, ForeignKey("port_berths.id", ondelete="RESTRICT"), nullable=False, index=True)
+    allocated_at = Column(DateTime(timezone=True), nullable=False)
+    alongside_at = Column(DateTime(timezone=True), nullable=True)
+    departed_at = Column(DateTime(timezone=True), nullable=True)
+    withdrawn_at = Column(DateTime(timezone=True), nullable=True)
+
+    berth = relationship("Berth")
+
+# ---------------------------------------------------------------------------
+# Notifications: what each user is told, and whether they have seen it
+# ---------------------------------------------------------------------------
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_user_unread", "user_id", "read_at"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    report_id = Column(Integer, ForeignKey("vessel_arrival_reports.id", ondelete="CASCADE"), nullable=False)
+    message = Column(String(300), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+
+# ---------------------------------------------------------------------------
+# Real port calls: ANTAQ's public 2025 records of container ships in Brazil
+# ---------------------------------------------------------------------------
+
+class RecordedPort(Base):
+    __tablename__ = "recorded_ports"
+
+    code = Column(String(20), primary_key=True)
+    name = Column(String(160), nullable=False)
+    city = Column(String(120), nullable=True)
+    state = Column(String(4), nullable=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+
+class RecordedCall(Base):
+    __tablename__ = "recorded_calls"
+    __table_args__ = (
+        CheckConstraint("wait_hours >= 0", name="ck_recorded_calls_wait"),
+        CheckConstraint("stay_hours > 0", name="ck_recorded_calls_stay"),
+        CheckConstraint("teu > 0", name="ck_recorded_calls_teu"),
+        CheckConstraint("trade IN ('INTERNATIONAL', 'COASTAL')", name="ck_recorded_calls_trade"),
+        Index("ix_recorded_calls_port_date", "port_code", "departed_on"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=False)  # ANTAQ's own number for the call
+    port_code = Column(String(20), ForeignKey("recorded_ports.code"), nullable=False)
+    berth_code = Column(String(30), nullable=True)
+    berth_name = Column(String(80), nullable=True)
+    imo_number = Column(String(20), nullable=True, index=True)
+    trade = Column(String(20), nullable=False)
+    departed_on = Column(Date, nullable=False, index=True)
+    wait_hours = Column(Float, nullable=False)
+    stay_hours = Column(Float, nullable=False)
+    teu = Column(Float, nullable=False)
+    cargo_tonnes = Column(Float, nullable=True)
+
+    port = relationship("RecordedPort")
+
+class SchemaVersion(Base):
+    __tablename__ = "schema_version"
+
+    version = Column(Integer, primary_key=True, autoincrement=False)
+    description = Column(String(200), nullable=False)
+    applied_at = Column(DateTime(timezone=True), nullable=False)

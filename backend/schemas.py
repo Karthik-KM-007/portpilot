@@ -225,6 +225,14 @@ class ReportAssignBerth(BaseModel):
     berth_code: str
     cranes_allocated: Optional[int] = None
 
+class BerthVisitResponse(BaseModel):
+    id: int
+    berth_code: str
+    allocated_at: datetime
+    alongside_at: Optional[datetime] = None
+    departed_at: Optional[datetime] = None
+    withdrawn_at: Optional[datetime] = None
+
 class SenderInfo(BaseModel):
     id: int
     name: str

@@ -7,7 +7,7 @@ echo  ====================================
 echo.
 
 :: Start Backend
-echo [1/2] Starting Backend on http://127.0.0.1:8000 ...
+echo [1/2] Starting Backend on http://127.0.0.1:8001 ...
 start "PortPilot Backend" cmd /k "cd /d "%~dp0backend" && venv\Scripts\python.exe run_server.py"
 
 :: Wait a moment for backend to boot
@@ -25,8 +25,8 @@ start http://localhost:5173
 
 echo.
 echo  Both servers are running!
-echo  Backend:  http://127.0.0.1:8000
+echo  Backend:  http://127.0.0.1:8001
 echo  Frontend: http://localhost:5173
-echo  API Docs: http://127.0.0.1:8000/docs
+echo  API Docs: http://127.0.0.1:8001/docs
 echo.
 pause

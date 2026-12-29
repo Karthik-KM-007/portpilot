@@ -1,6 +1,8 @@
 import sys
 import os
+import random
 import re
+import time
 from typing import List, Optional
 from datetime import datetime, timezone
 import json
@@ -9,6 +11,7 @@ from fastapi import FastAPI, Depends, HTTPException, status, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func as sqlfunc
+from sqlalchemy.exc import IntegrityError
 
 # Ensure ml module is importable
 backend_dir = os.path.dirname(os.path.abspath(__file__))
@@ -19,10 +22,12 @@ if ml_dir not in sys.path:
 import models
 import schemas
 import auth
-from database import engine, get_db, get_db_engine_type
+import migrate
+import notify
+from database import get_db, get_db_engine_type
+from routers import accounts, notifications, records
 
-# Create tables in the active database (PostgreSQL or SQLite)
-models.Base.metadata.create_all(bind=engine)
+migrate.upgrade()
 
 app = FastAPI(
     title="PortPilot AI API",
@@ -50,6 +55,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(accounts.router)
+app.include_router(notifications.router)
+app.include_router(records.router)
+
 # ---------------------------------------------------------------------------
 # Root & Health Endpoints
 # ---------------------------------------------------------------------------
@@ -65,31 +74,6 @@ def root():
         "health": "operational",
         "message": "PortPilot AI backend is active and ready."
     }
-
-# ---------------------------------------------------------------------------
-# Authentication Endpoints
-# ---------------------------------------------------------------------------
-
-@app.post("/api/auth/login", response_model=schemas.Token)
-def login(login_data: schemas.LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == login_data.email).first()
-    if not user or not auth.verify_password(login_data.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    access_token_expires = auth.timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = auth.create_access_token(
-        data={"sub": user.email, "role": user.role, "port_name": user.port_name},
-        expires_delta=access_token_expires,
-    )
-    return {"access_token": access_token, "token_type": "bearer"}
-
-@app.get("/api/auth/me", response_model=schemas.UserResponse)
-def get_current_user_profile(current_user: models.User = Depends(auth.get_current_user)):
-    return current_user
 
 # ---------------------------------------------------------------------------
 # Shared Helpers
@@ -211,12 +195,22 @@ def get_ml_predictions_history(
     current_user: models.User = Depends(auth.get_current_user)
 ):
     """List recent ML prediction logs."""
-    logs = db.query(models.MLPredictionLog).order_by(models.MLPredictionLog.created_at.desc()).limit(limit).all()
-    return logs
+    query = db.query(models.MLPredictionLog)
+    if current_user.role == models.RoleEnum.SHIPPING_AGENT:
+        query = query.join(models.MLPredictionLog.report).filter(models.VesselArrivalReport.sender_id == current_user.id)
+    return query.order_by(models.MLPredictionLog.created_at.desc()).limit(limit).all()
 
 # ---------------------------------------------------------------------------
 # Port Physical Resources Endpoints (Berths, Cranes, Yard)
 # ---------------------------------------------------------------------------
+
+def open_visit(db: Session, report: models.VesselArrivalReport) -> Optional[models.BerthVisit]:
+    """The berth visit this vessel is on now, if any."""
+    return db.query(models.BerthVisit).filter(
+        models.BerthVisit.report_id == report.id,
+        models.BerthVisit.departed_at.is_(None),
+        models.BerthVisit.withdrawn_at.is_(None),
+    ).order_by(models.BerthVisit.id.desc()).first()
 
 def log_withdrawn_berth(db: Session, berth: models.Berth, user: models.User) -> None:
     """Adds a step to the report whose vessel loses this berth before it came alongside."""
@@ -235,6 +229,10 @@ def log_withdrawn_berth(db: Session, berth: models.Berth, user: models.User) -> 
             changed_by_id=user.id,
             notes=f"Berth {berth.berth_code} withdrawn"
         ))
+        visit = open_visit(db, report)
+        if visit and visit.berth_id == berth.id:
+            visit.withdrawn_at = datetime.now(timezone.utc)
+        notify.tell_agent(db, report, f"{report.vessel_name} no longer has berth {berth.berth_code}")
 
 @app.get("/api/resources/berths", response_model=List[schemas.BerthResponse])
 def list_berths(
@@ -402,8 +400,42 @@ def create_vessel(
 # ---------------------------------------------------------------------------
 
 def generate_report_number(db: Session) -> str:
-    count = db.query(sqlfunc.count(models.VesselArrivalReport.id)).scalar() or 0
-    return f"PR-{(count + 1):04d}"
+    last_id = db.query(sqlfunc.max(models.VesselArrivalReport.id)).scalar() or 0
+    return f"PR-{(last_id + 1):04d}"
+
+def port_names(db: Session) -> List[str]:
+    """Ports with an authority signed up here, so somebody can receive a report."""
+    rows = (
+        db.query(models.User.port_name)
+        .filter(models.User.role == models.RoleEnum.PORT_AUTHORITY, models.User.is_active.is_(True))
+        .distinct()
+        .all()
+    )
+    return sorted({name or "Rotterdam" for (name,) in rows})
+
+def resolve_port(db: Session, typed: Optional[str], is_send: bool) -> str:
+    """
+    The registered name of the port the agent typed, since reports are matched to a port by exact name.
+    "rotterdam", "Port of Rotterdam" and "Rotterdam, NL" all mean Rotterdam. Sending to a port that
+    nobody here receives for is refused, because the report would never be seen.
+    """
+    typed = " ".join((typed or "Rotterdam").split())
+    key = re.sub(r"^port of ", "", typed.split(",")[0].strip().lower())
+    names = port_names(db)
+    for name in names:
+        if name.lower() == key:
+            return name
+    if is_send:
+        raise HTTPException(
+            status_code=422,
+            detail=f"No port authority receives reports for {typed}. You can send to: {', '.join(names) or 'none yet'}.",
+        )
+    return typed
+
+@app.get("/api/ports", response_model=List[str])
+def get_ports(db: Session = Depends(get_db), current_user: models.User = Depends(auth.get_current_user)):
+    """Ports a report can be sent to."""
+    return port_names(db)
 
 def score_report(data: schemas.ReportCreate) -> dict:
     """Wait prediction and suggested berth for a report. All None when the model is unavailable."""
@@ -451,8 +483,8 @@ def create_report(
     Shipping Agent submits or drafts a Vessel Arrival Report.
     Automatically scores waiting time with ML predictor.
     """
-    report_number = generate_report_number(db)
     is_send = report_data.action == "send"
+    destination = resolve_port(db, report_data.destination_port, is_send)
     init_status = models.ReportStatusEnum.SENT if is_send else models.ReportStatusEnum.DRAFT
     now = datetime.now(timezone.utc)
 
@@ -460,9 +492,9 @@ def create_report(
     score = score_report(report_data)
 
     report = models.VesselArrivalReport(
-        report_number=report_number,
+        report_number=generate_report_number(db),
         sender_id=current_user.id,
-        receiver_port=report_data.destination_port or "Rotterdam",
+        receiver_port=destination,
         status=init_status,
         vessel_name=report_data.vessel_name,
         imo_number=report_data.imo_number,
@@ -471,7 +503,7 @@ def create_report(
         vessel_draft=report_data.vessel_draft,
         flag=report_data.flag,
         origin_port=report_data.origin_port,
-        destination_port=report_data.destination_port or "Rotterdam",
+        destination_port=destination,
         eta=report_data.eta,
         etd=report_data.etd,
         total_containers=report_data.total_containers or 0,
@@ -483,8 +515,18 @@ def create_report(
         **score,
         sent_at=now if is_send else None,
     )
-    db.add(report)
-    db.flush()
+    # Two reports sent at the same moment can pick the same number. The later one takes the next.
+    for attempt in range(20):
+        try:
+            db.add(report)
+            db.flush()
+            break
+        except IntegrityError:
+            db.rollback()
+            if attempt == 19:
+                raise HTTPException(status_code=503, detail="The server is busy. Send the report again in a moment.")
+            time.sleep(random.uniform(0.01, 0.1))
+            report.report_number = generate_report_number(db)
 
     # Create audit history log
     history = models.ReportStatusHistory(
@@ -498,6 +540,8 @@ def create_report(
 
     # Also log to ML predictions table
     log_report_score(db, report, score)
+    if is_send:
+        notify.tell_port(db, report, f"New arrival report: {report.vessel_name}")
 
     db.commit()
     db.refresh(report)
@@ -539,6 +583,8 @@ def get_incoming_reports(
         .filter(
             models.VesselArrivalReport.receiver_port == port,
             models.VesselArrivalReport.status != models.ReportStatusEnum.DRAFT,
+            # A draft that was cancelled was never the port's business
+            models.VesselArrivalReport.sent_at.is_not(None),
         )
         .order_by(models.VesselArrivalReport.sent_at.desc())
         .all()
@@ -603,6 +649,7 @@ def get_port_history(
         .filter(
             models.VesselArrivalReport.receiver_port == (current_user.port_name or "Rotterdam"),
             models.ReportStatusHistory.new_status != models.ReportStatusEnum.DRAFT.value,
+            models.VesselArrivalReport.sent_at.is_not(None),
         )
         .order_by(models.ReportStatusHistory.created_at.desc(), models.ReportStatusHistory.id.desc())
         .limit(limit)
@@ -689,6 +736,7 @@ def edit_report(
         raise HTTPException(status_code=409, detail="This report has already been sent, so it cannot be saved as a draft.")
 
     values = report_data.model_dump(exclude={"action"})
+    values["destination_port"] = resolve_port(db, report_data.destination_port, is_send)
     changes = []
     for field, label in REPORT_FIELD_LABELS.items():
         old, new = getattr(report, field), values[field]
@@ -723,9 +771,56 @@ def edit_report(
         if is_send and report.sent_at is None:
             report.sent_at = now
         report.updated_at = now
+        if is_send:
+            notify.tell_port(db, report, f"{'New arrival report' if was_draft else 'Report changed by the agent'}: {report.vessel_name}")
         db.commit()
         db.refresh(report)
 
+    report.sender = current_user
+    return report
+
+@app.get("/api/reports/{report_id}/visits", response_model=List[schemas.BerthVisitResponse])
+def get_report_visits(
+    report_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    """Every berth this vessel was given, with the times it came alongside and left. Oldest first."""
+    get_report(report_id, db, current_user)
+    visits = db.query(models.BerthVisit).options(joinedload(models.BerthVisit.berth)).filter(
+        models.BerthVisit.report_id == report_id
+    ).order_by(models.BerthVisit.id).all()
+    return [
+        {"id": v.id, "berth_code": v.berth.berth_code, "allocated_at": v.allocated_at, "alongside_at": v.alongside_at,
+         "departed_at": v.departed_at, "withdrawn_at": v.withdrawn_at}
+        for v in visits
+    ]
+
+@app.post("/api/reports/{report_id}/cancel", response_model=schemas.ReportResponse)
+def cancel_report(
+    report_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_shipping_agent),
+):
+    """Shipping Agent withdraws a report the port has not decided on. It stays on file."""
+    report = db.query(models.VesselArrivalReport).filter(models.VesselArrivalReport.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+    if report.sender_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to cancel this report")
+    if report.status not in EDITABLE_STATUSES:
+        raise HTTPException(status_code=409, detail="The port authority has already decided on this report, so it can no longer be cancelled.")
+    was_draft = report.status == models.ReportStatusEnum.DRAFT
+    db.add(models.ReportStatusHistory(
+        report_id=report.id, previous_status=report.status.value, new_status=models.ReportStatusEnum.CANCELLED.value,
+        changed_by_id=current_user.id,
+    ))
+    report.status = models.ReportStatusEnum.CANCELLED
+    report.updated_at = datetime.now(timezone.utc)
+    if not was_draft:
+        notify.tell_port(db, report, f"The agent cancelled {report.vessel_name}")
+    db.commit()
+    db.refresh(report)
     report.sender = current_user
     return report
 
@@ -756,6 +851,21 @@ def get_report(
     report.sender = report.sender_user
     return report
 
+_UNDECIDED = (
+    models.ReportStatusEnum.UNDER_REVIEW,
+    models.ReportStatusEnum.ACCEPTED,
+    models.ReportStatusEnum.CHANGES_REQUESTED,
+    models.ReportStatusEnum.REJECTED,
+)
+# What the port can do with a report, from each status. Anything else is refused.
+NEXT_STATUSES = {
+    models.ReportStatusEnum.SENT: _UNDECIDED,
+    models.ReportStatusEnum.UNDER_REVIEW: _UNDECIDED,
+    models.ReportStatusEnum.CHANGES_REQUESTED: _UNDECIDED,
+    models.ReportStatusEnum.ACCEPTED: (models.ReportStatusEnum.BERTHED,),
+    models.ReportStatusEnum.BERTHED: (models.ReportStatusEnum.COMPLETED,),
+}
+
 @app.patch("/api/reports/{report_id}/status", response_model=schemas.ReportResponse)
 def update_report_status(
     report_id: int,
@@ -774,9 +884,27 @@ def update_report_status(
     if update.seen_updated_at and as_utc(update.seen_updated_at) != as_utc(report.updated_at):
         raise HTTPException(status_code=409, detail="This report changed while you had it open. Check the new version, then decide.")
 
+    if update.status not in NEXT_STATUSES.get(report.status, ()):
+        raise HTTPException(
+            status_code=409,
+            detail=f"A report that is {report.status.value.replace('_', ' ').lower()} cannot become {update.status.value.replace('_', ' ').lower()}.",
+        )
+
     prev_status = report.status.value
+    now = datetime.now(timezone.utc)
     report.status = update.status
-    report.updated_at = datetime.now(timezone.utc)
+    report.updated_at = now
+    if update.status in (models.ReportStatusEnum.BERTHED, models.ReportStatusEnum.COMPLETED):
+        visit = open_visit(db, report)
+        if update.status == models.ReportStatusEnum.BERTHED:
+            report.actual_arrival = now
+            if visit:
+                visit.alongside_at = now
+        else:
+            report.actual_departure = now
+            if visit:
+                visit.departed_at = now
+    notify.tell_agent_status(db, report)
 
     # Audit history record
     history = models.ReportStatusHistory(
@@ -806,6 +934,19 @@ def assign_berth_to_report(
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
 
+    if report.receiver_port != (current_user.port_name or "Rotterdam"):
+        raise HTTPException(status_code=403, detail="This report is not addressed to your port")
+    if report.status != models.ReportStatusEnum.ACCEPTED:
+        raise HTTPException(status_code=409, detail="Only an accepted vessel that is not alongside yet can be given a berth.")
+    berth = db.query(models.Berth).filter(models.Berth.berth_code == assignment.berth_code).first()
+    if not berth:
+        raise HTTPException(status_code=404, detail="Berth not found")
+    here = re.sub(r"\s*\(.*\)\s*$", "", berth.current_vessel_name or "")
+    if here and here != report.vessel_name:
+        raise HTTPException(status_code=409, detail=f"{berth.berth_code} already has {here}. Choose another berth.")
+    if berth.status in (models.ResourceStatusEnum.MAINTENANCE, models.ResourceStatusEnum.CRITICAL):
+        raise HTTPException(status_code=409, detail=f"{berth.berth_code} is closed.")
+
     report.assigned_berth_code = assignment.berth_code
     report.updated_at = datetime.now(timezone.utc)
 
@@ -818,12 +959,19 @@ def assign_berth_to_report(
     ))
 
     # Update the berth physical status
-    berth = db.query(models.Berth).filter(models.Berth.berth_code == assignment.berth_code).first()
-    if berth:
-        berth.status = models.ResourceStatusEnum.INCOMING
-        berth.current_vessel_name = report.vessel_name
-        if assignment.cranes_allocated:
-            berth.cranes_allocated = assignment.cranes_allocated
+    berth.status = models.ResourceStatusEnum.INCOMING
+    berth.current_vessel_name = report.vessel_name
+    if assignment.cranes_allocated:
+        berth.cranes_allocated = assignment.cranes_allocated
+
+    now = datetime.now(timezone.utc)
+    visit = open_visit(db, report)
+    if visit and visit.berth_id != berth.id:
+        visit.withdrawn_at = now
+        visit = None
+    if not visit:
+        db.add(models.BerthVisit(report_id=report.id, berth_id=berth.id, allocated_at=now))
+    notify.tell_agent(db, report, f"{report.vessel_name} has berth {berth.berth_code}")
 
     db.commit()
     db.refresh(report)
@@ -833,4 +981,4 @@ def assign_berth_to_report(
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="127.0.0.1", port=8001, reload=True)

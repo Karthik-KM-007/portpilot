@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 import { Button } from '../components/ui/Button';
@@ -151,6 +151,14 @@ const Login: React.FC = () => {
               Sign in
             </Button>
           </form>
+          {selectedRole === 'agent' && (
+            <p className="mt-4 text-sm text-ink-2">
+              New here?{' '}
+              <Link to="/register" className="text-accent underline underline-offset-2">
+                Open an agent account
+              </Link>
+            </p>
+          )}
         </section>
 
         <section aria-labelledby="now" className="card p-7">

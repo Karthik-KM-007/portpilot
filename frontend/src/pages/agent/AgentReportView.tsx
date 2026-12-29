@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { BerthTimes } from '../../components/report/BerthTimes';
 import { ReportHistory } from '../../components/report/ReportHistory';
 import { DetailGrid, ReportSections, type Report } from '../../components/report/ReportSections';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { Dialog } from '../../components/ui/Dialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { Notice } from '../../components/ui/Notice';
@@ -12,7 +14,8 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Stat } from '../../components/ui/Stat';
 import { StatusBadge } from '../../components/ui/StatusBadge';
-import { useLive } from '../../lib/api';
+import { usePort } from '../../context/PortContext';
+import { errorText, useApi, useLive } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { stepNote, type HistoryEntry } from '../../lib/history';
 import { canEdit } from '../../lib/port';
@@ -35,9 +38,28 @@ const REACHED: Record<string, number> = { SENT: 1, UNDER_REVIEW: 1, CHANGES_REQU
 
 const AgentReportView: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { data: report, loading } = useLive<Report>(`/api/reports/${id}`);
+  const { data: report, loading, reload } = useLive<Report>(`/api/reports/${id}`);
   const history = useLive<HistoryEntry[]>(`/api/reports/${id}/history`);
   const navigate = useNavigate();
+  const send = useApi();
+  const port = usePort();
+  const [asking, setAsking] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  const cancel = async () => {
+    setCancelling(true);
+    setProblem('');
+    try {
+      await send('post', `/api/reports/${id}/cancel`);
+      setAsking(false);
+    } catch (err) {
+      setProblem(errorText(err, 'The report could not be cancelled.'));
+    } finally {
+      await Promise.all([reload(), history.reload(), port.reload()]);
+      setCancelling(false);
+    }
+  };
 
   if (loading)
     return (
@@ -90,6 +112,7 @@ const AgentReportView: React.FC = () => {
               />
             </DetailGrid>
           </Card>
+          <BerthTimes report={report} />
           <ReportSections report={report} />
           <ReportHistory history={history} />
         </div>
@@ -131,6 +154,11 @@ const AgentReportView: React.FC = () => {
               {report.status === 'DRAFT' ? 'Finish and send' : 'Edit report'}
             </Button>
           )}
+          {canEdit(report) && (
+            <Button variant="danger" className="mt-2.5 w-full" onClick={() => setAsking(true)}>
+              Cancel report
+            </Button>
+          )}
           {report.status === 'REJECTED' && (
             <Button className="mt-4 w-full" onClick={() => navigate('/agent/create-report', { state: { from: report } })}>
               Send as a new report
@@ -138,6 +166,29 @@ const AgentReportView: React.FC = () => {
           )}
         </Card>
       </div>
+
+      <Dialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title="Cancel this report?"
+        description={`${report.vessel_name}, ${report.report_number}. ${report.sent_at ? 'The port is told straight away. ' : ''}A cancelled report cannot be opened again.`}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setAsking(false)}>
+              Keep it
+            </Button>
+            <Button variant="danger" loading={cancelling} onClick={cancel}>
+              Cancel report
+            </Button>
+          </>
+        }
+      >
+        {problem && (
+          <Notice tone="bad" title="Not cancelled">
+            {problem}
+          </Notice>
+        )}
+      </Dialog>
     </AppLayout>
   );
 };

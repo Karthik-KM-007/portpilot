@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { usePort } from '../../context/PortContext';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { useBerthActions } from '../../components/port/useBerthActions';
+import { BerthTimes } from '../../components/report/BerthTimes';
 import { ReportHistory } from '../../components/report/ReportHistory';
 import { DetailGrid, ReportSections, type Report } from '../../components/report/ReportSections';
 import { Button } from '../../components/ui/Button';
@@ -117,6 +118,7 @@ export const VesselDetails: React.FC = () => {
               <Stat label="Port" value={report.receiver_port} />
             </DetailGrid>
           </Card>
+          <BerthTimes report={report} />
           <ReportSections report={report} />
           <ReportHistory history={history} />
         </div>

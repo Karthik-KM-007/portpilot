@@ -3,10 +3,11 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppShell } from './components/layout/AppShell';
 import Login from './pages/Login';
+import Register from './pages/Register';
 
 // Agent Views
 import AgentDashboard from './pages/agent/Dashboard';
-import { AgentProfile } from './pages/agent/AgentProfile';
+import { ProfilePage } from './pages/ProfilePage';
 import CreateReport from './pages/agent/CreateReport';
 import MyReports from './pages/agent/MyReports';
 import AgentReportView from './pages/agent/AgentReportView';
@@ -21,6 +22,7 @@ import { CranesView } from './pages/authority/CranesView';
 import { YardView } from './pages/authority/YardView';
 import { PredictionsView } from './pages/authority/PredictionsView';
 import { HistoryView } from './pages/authority/HistoryView';
+import { RecordsView } from './pages/authority/RecordsView';
 
 const ProtectedRoute = ({
   children,
@@ -47,6 +49,7 @@ const AppRoutes = () => {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
       <Route
         path="/"
         element={
@@ -73,7 +76,7 @@ const AppRoutes = () => {
         <Route path="/agent/my-vessels" element={<MyReports />} />
         <Route path="/agent/reports/:id/edit" element={<EditReport />} />
         <Route path="/agent/reports/:id" element={<AgentReportView />} />
-        <Route path="/agent/profile" element={<AgentProfile />} />
+        <Route path="/agent/profile" element={<ProfilePage />} />
       </Route>
 
       {/* Port Authority Routes */}
@@ -92,6 +95,8 @@ const AppRoutes = () => {
         <Route path="/authority/yard" element={<YardView />} />
         <Route path="/authority/predictions" element={<PredictionsView />} />
         <Route path="/authority/history" element={<HistoryView />} />
+        <Route path="/authority/records" element={<RecordsView />} />
+        <Route path="/authority/profile" element={<ProfilePage />} />
       </Route>
 
       {/* Catch-all fallback */}
