@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(curr_dir, "..", "ml")))
 
 from database import SessionLocal, engine, get_db_engine_type
 import migrate
+import forecast
 import models
 from auth import get_password_hash
 
@@ -378,21 +379,7 @@ def seed_db(reset: bool = False):
             )
             db.add(hist)
 
-            ml_log = models.MLPredictionLog(
-                report_id=rep.id,
-                vessel_name=rep.vessel_name,
-                imo_number=rep.imo_number,
-                vessel_type=rep.vessel_type,
-                model_name="XGBoost Regressor",
-                model_version="v1.2-xgb-production",
-                predicted_waiting_time_hours=rep.predicted_wait_hours,
-                confidence_score_percent=rep.confidence_score,
-                congestion_level=rep.congestion_level,
-                recommended_berth=f"Berth {rep.assigned_berth_code}",
-                recommended_cranes=3 if "02" in rep.assigned_berth_code else 4,
-                features_json='{"provenance": "SYNTHETIC_BENCHMARK_ROTTERDAM_QUEUE_V1"}'
-            )
-            db.add(ml_log)
+            forecast.score(db, rep)
 
         db.commit()
         print("\n[OK] PortPilot AI database seeding completed successfully.")

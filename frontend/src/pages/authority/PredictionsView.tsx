@@ -1,32 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { usePort } from '../../context/PortContext';
+import { HoursAnswerView } from '../../components/ai/HoursCard';
 import { AppLayout } from '../../components/layout/AppLayout';
-import { BarList } from '../../components/charts/BarList';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { Notice } from '../../components/ui/Notice';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { SectionHeader } from '../../components/ui/SectionHeader';
-import { Stat } from '../../components/ui/Stat';
-import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useLive } from '../../lib/api';
-import { modelReady, type ModelMetrics } from '../../lib/model';
+import type { Prediction } from '../../lib/ai';
 import { formatDateTime } from '../../lib/format';
-import { berthCode, berthOf, isFree, isOpen, type PredictionLog } from '../../lib/port';
+import { isOpen } from '../../lib/port';
 import { usePredict } from '../../lib/usePredict';
 
 export const PredictionsView: React.FC = () => {
-  const { reports, berths, loading } = usePort();
-  const logs = useLive<PredictionLog[]>('/api/ml/predictions?limit=100');
-  const [model, setModel] = useState<ModelMetrics | null>(null);
-  const { predict, busy, error, inputs } = usePredict();
-
-  useEffect(() => {
-    modelReady().then(setModel, () => undefined);
-  }, []);
+  const { reports, loading } = usePort();
+  const logs = useLive<Prediction[]>('/api/ml/predictions?limit=100');
+  const { predict, busy, error } = usePredict();
 
   if (loading || logs.loading)
     return (
@@ -35,21 +27,18 @@ export const PredictionsView: React.FC = () => {
       </AppLayout>
     );
 
-  // A vessel that is already alongside is no longer waiting
+  // A ship that is already alongside is no longer waiting
   const open = reports.filter((r) => isOpen(r) && r.status !== 'BERTHED').sort((a, b) => a.eta.localeCompare(b.eta));
-  const latest = open.flatMap((report) => {
-    const log = logs.data
-      ?.filter((l) => l.report_id === report.id)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0];
-    return log ? [{ report, log }] : [];
-  });
-  const synthetic = model?.dataset_info.provenance.includes('SYNTHETIC');
+  const shown = open.map((report) => ({ report, answer: logs.data?.find((l) => l.report_id === report.id && l.details) }));
+  const answers = shown.flatMap(({ answer }) => (answer?.details ? [answer.details] : []));
+  // One scale for every bar, so ships can be compared by eye
+  const scale = Math.max(24, ...answers.flatMap((a) => [a.wait.high, a.stay.high]));
 
   return (
     <AppLayout pageTitle="Predictions">
       <PageHeader
         title="Predictions"
-        subtitle="How long each vessel is likely to wait for a berth, from the port's records as they stand."
+        subtitle="How long each ship will wait, and how long it will need at the berth. Learned from real ships."
         actions={
           <Button
             loading={busy}
@@ -59,7 +48,7 @@ export const PredictionsView: React.FC = () => {
               await logs.reload();
             }}
           >
-            Run for {open.length} {open.length === 1 ? 'vessel' : 'vessels'}
+            {answers.length ? 'Predict again' : 'Predict'}
           </Button>
         }
       />
@@ -69,114 +58,57 @@ export const PredictionsView: React.FC = () => {
         </Notice>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-6">
-          {latest.length === 0 ? (
-            <Card flush>
-              <EmptyState title="No predictions yet" description="Run the model once there are vessels waiting to come in." />
-            </Card>
-          ) : (
-            <>
-              <Card>
-                <SectionHeader title="Predicted wait" subtitle="Hours, from the latest run for each vessel" />
-                <BarList
-                  ariaLabel="Predicted waiting hours by vessel"
-                  items={latest.map(({ report, log }) => ({
-                    id: report.id,
-                    label: report.vessel_name,
-                    sublabel: `ETA ${formatDateTime(report.eta, false)}`,
-                    value: log.predicted_waiting_time_hours,
-                    display: `${log.predicted_waiting_time_hours.toFixed(1)} h`,
-                  }))}
-                />
-              </Card>
-              <Card flush>
-                <div className="relative overflow-x-auto pt-2">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Vessel</th>
-                        <th>Congestion</th>
-                        <th>Berth the model suggests</th>
-                        <th>Run at (UTC)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {latest.map(({ report, log }) => {
-                        const code = berthCode(log.recommended_berth);
-                        const berth = berths.find((b) => b.berth_code === code);
-                        const own = berthOf(report, berths);
-                        const note = !berth
-                          ? ''
-                          : own?.id === berth.id
-                            ? 'already allocated'
-                            : isFree(berth)
-                              ? 'free now'
-                              : 'taken';
-                        return (
-                          <tr key={report.id}>
-                            <td>
-                              <Link
-                                to={`/authority/vessels/${report.id}`}
-                                className="font-semibold text-ink underline-offset-4 hover:text-accent hover:underline"
-                              >
-                                {report.vessel_name}
-                              </Link>
-                            </td>
-                            <td>
-                              <StatusBadge status={log.congestion_level} size="sm" />
-                            </td>
-                            <td>
-                              <span className="font-semibold text-ink">{code ?? 'None'}</span>
-                              {note && `, ${note}`}
-                            </td>
-                            <td className="num whitespace-nowrap">{formatDateTime(log.created_at, false)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+      {open.length === 0 ? (
+        <Card flush>
+          <EmptyState title="No ships on their way" description="Ships appear here once an agent reports them." />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 2xl:grid-cols-2">
+          {shown.map(({ report, answer }) => (
+            <Card key={report.id}>
+              <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="hull text-2xl leading-8">
+                    <Link to={`/authority/vessels/${report.id}`} className="underline-offset-4 hover:text-accent hover:underline">
+                      {report.vessel_name}
+                    </Link>
+                  </h2>
+                  <p className="num text-sm text-ink-2">
+                    ETA {formatDateTime(report.eta, false)} UTC, {(report.total_containers ?? 0).toLocaleString()} TEU
+                  </p>
                 </div>
-                <p className="border-t border-line px-5 py-3 text-sm text-ink-2">
-                  The model picks a berth from ship size alone, so two ships can get the same one.{' '}
-                  <Link to="/authority/berths" className="text-accent underline underline-offset-2">
-                    Berths
-                  </Link>{' '}
-                  only offers what is free.
-                </p>
-              </Card>
-            </>
-          )}
-        </div>
-
-        <div className="space-y-6">
-          <Card>
-            <SectionHeader title="What the next run will use" />
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
-              <Stat label="Berths taken" value={`${Math.round(inputs.occupancy * 100)}%`} />
-              <Stat label="Cranes in service" value={inputs.cranes} />
-              <Stat label="Yard in use" value={`${Math.round(inputs.yard)}%`} />
-              <Stat label="Wind, live" value={inputs.wind === null ? 'Unavailable, 12 kn assumed' : `${inputs.wind} kn`} />
-            </dl>
-          </Card>
-          {model && (
-            <Card>
-              <SectionHeader title="The model" subtitle={model.selected_model.name} />
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
-                <Stat label="Average error" value={`${Math.round(model.selected_model.metrics.mae_hours * 60)} min`} />
-                <Stat label="R² on test data" value={model.selected_model.metrics.r2_score.toFixed(3)} />
-                <Stat label="Training records" value={model.dataset_info.total_records.toLocaleString()} />
-                <Stat label="Held back to test" value={model.dataset_info.test_samples.toLocaleString()} />
-              </dl>
-              {synthetic && (
-                <Notice tone="warn" title="Trained on generated data" className="mt-5">
-                  These scores come from a simulated queue, not from real port calls. Treat the hours as a guide.
-                </Notice>
+                {answer?.details && (
+                  <p className="text-right text-sm text-ink-2">
+                    Chance of waiting over a day
+                    <span className="hull num block text-2xl leading-8 text-ink">{answer.details.long_wait_percent}%</span>
+                  </p>
+                )}
+              </div>
+              {answer?.details ? (
+                <>
+                  <div className="grid gap-x-10 gap-y-7 border-t border-line pt-5 sm:grid-cols-2">
+                    <HoursAnswerView title="Wait for a berth" answer={answer.details.wait} scale={scale} />
+                    <HoursAnswerView title="Time at the berth" answer={answer.details.stay} scale={scale} />
+                  </div>
+                  {answer.details.beyond_training && (
+                    <Notice tone="warn" className="mt-5">
+                      This ship handles more containers than almost any the model learned from, so treat it as a rough guess.
+                    </Notice>
+                  )}
+                </>
+              ) : (
+                <p className="border-t border-line pt-5 text-ink-2">Not predicted yet. Press Predict.</p>
               )}
             </Card>
-          )}
+          ))}
         </div>
-      </div>
+      )}
+      <p className="mt-5 max-w-[80ch] text-sm text-ink-2">
+        The real ships called at ports in Brazil in 2025. This port has little history of its own yet, so typical values stand in for some facts.{' '}
+        <Link to="/authority/results" className="text-accent underline underline-offset-2">
+          See how accurate it is
+        </Link>
+      </p>
     </AppLayout>
   );
 };

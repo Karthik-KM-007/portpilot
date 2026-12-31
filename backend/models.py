@@ -205,6 +205,7 @@ class VesselArrivalReport(Base):
     # Operational Assignments & ML Insights
     assigned_berth_code = Column(String(30), nullable=True)
     predicted_wait_hours = Column(Float, nullable=True)
+    predicted_stay_hours = Column(Float, nullable=True)
     congestion_level = Column(String(40), nullable=True)
     confidence_score = Column(Float, nullable=True)
     remarks = Column(Text, nullable=True)
@@ -235,6 +236,12 @@ class MLPredictionLog(Base):
     model_version = Column(String(50), nullable=False, default="v1.2-xgb-production")
     predicted_waiting_time_hours = Column(Float, nullable=False)
     confidence_score_percent = Column(Float, nullable=False)
+    wait_low_hours = Column(Float, nullable=True)
+    wait_high_hours = Column(Float, nullable=True)
+    predicted_stay_hours = Column(Float, nullable=True)
+    stay_low_hours = Column(Float, nullable=True)
+    stay_high_hours = Column(Float, nullable=True)
+    long_wait_percent = Column(Float, nullable=True)
     congestion_level = Column(String(30), nullable=False)
     recommended_berth = Column(String(80), nullable=True)
     recommended_cranes = Column(Integer, nullable=True)
@@ -340,3 +347,34 @@ class SchemaVersion(Base):
     version = Column(Integer, primary_key=True, autoincrement=False)
     description = Column(String(200), nullable=False)
     applied_at = Column(DateTime(timezone=True), nullable=False)
+
+# ---------------------------------------------------------------------------
+# Berth Plans: the planner's answers that the port chose to use
+# ---------------------------------------------------------------------------
+
+class BerthPlan(Base):
+    __tablename__ = "berth_plans"
+
+    id = Column(Integer, primary_key=True)
+    port_name = Column(String(100), nullable=False, index=True)
+    created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    waiting_hours = Column(Float, nullable=False)
+    first_come_hours = Column(Float, nullable=False)
+
+    slots = relationship("BerthPlanSlot", cascade="all, delete-orphan", order_by="BerthPlanSlot.start_at")
+
+class BerthPlanSlot(Base):
+    __tablename__ = "berth_plan_slots"
+    __table_args__ = (
+        CheckConstraint("end_at > start_at", name="ck_berth_plan_slots_order"),
+        Index("ix_berth_plan_slots_report", "report_id"),
+    )
+
+    plan_id = Column(Integer, ForeignKey("berth_plans.id", ondelete="CASCADE"), primary_key=True)
+    report_id = Column(Integer, ForeignKey("vessel_arrival_reports.id", ondelete="CASCADE"), primary_key=True)
+    berth_id = Column(Integer, ForeignKey("port_berths.id", ondelete="RESTRICT"), nullable=False)
+    start_at = Column(DateTime(timezone=True), nullable=False)
+    end_at = Column(DateTime(timezone=True), nullable=False)
+
+    berth = relationship("Berth")

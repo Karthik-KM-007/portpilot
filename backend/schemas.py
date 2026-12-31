@@ -293,6 +293,7 @@ class ReportResponse(BaseModel):
     # Operational & ML details
     assigned_berth_code: Optional[str] = None
     predicted_wait_hours: Optional[float] = None
+    predicted_stay_hours: Optional[float] = None
     congestion_level: Optional[str] = None
     confidence_score: Optional[float] = None
     remarks: Optional[str] = None
@@ -300,65 +301,6 @@ class ReportResponse(BaseModel):
     created_at: datetime
     sent_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
-
-# ---------------------------------------------------------------------------
-# Machine Learning Schemas
-# ---------------------------------------------------------------------------
-
-class MLPredictRequest(BaseModel):
-    vessel_name: Optional[str] = "Unknown Vessel"
-    imo_number: Optional[str] = None
-    vessel_type: str = "Container Ship"
-    vessel_length_m: float = Field(default=300.0, ge=50, le=450)
-    vessel_draft_m: float = Field(default=13.5, ge=4, le=22)
-    total_teu: int = Field(default=8500, ge=0, le=30000)
-    berth_occupancy_ratio: Optional[float] = Field(default=0.72, ge=0.0, le=1.0)
-    available_cranes: Optional[int] = Field(default=4, ge=1, le=12)
-    yard_density_percent: Optional[float] = Field(default=75.0, ge=10.0, le=100.0)
-    wind_speed_knots: Optional[float] = Field(default=12.0, ge=0.0, le=65.0)
-    eta: Optional[datetime] = None
-    report_id: Optional[int] = None
-
-class MLPredictResponse(BaseModel):
-    model_name: str
-    model_version: str
-    model_r2_score: float
-    model_mae_hours: float
-    predicted_waiting_time_hours: float
-    confidence_score_percent: float
-    congestion_level: str
-    congestion_color: str
-    estimated_berthing_time: str
-    estimated_departure_time: str
-    estimated_turnaround_hours: float
-    recommended_berth: str
-    recommended_cranes: int
-    operational_factors: Dict[str, Any]
-    data_provenance: str
-
-class MLModelMetricsResponse(BaseModel):
-    evaluation_timestamp: str
-    dataset_info: Dict[str, Any]
-    models: Dict[str, Any]
-    selected_model: Dict[str, Any]
-
-class MLPredictionLogResponse(BaseModel):
-    id: int
-    report_id: Optional[int] = None
-    vessel_name: str
-    imo_number: Optional[str] = None
-    vessel_type: str
-    model_name: str
-    model_version: str
-    predicted_waiting_time_hours: float
-    confidence_score_percent: float
-    congestion_level: str
-    recommended_berth: Optional[str] = None
-    recommended_cranes: Optional[int] = None
-    created_at: datetime
 
     class Config:
         from_attributes = True

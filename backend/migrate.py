@@ -41,6 +41,10 @@ def add_stay_columns(connection):
             if column not in present:
                 connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} FLOAT"))
 
+def add_long_wait_column(connection):
+    if "long_wait_percent" not in {c["name"] for c in inspect(connection).get_columns("ml_prediction_logs")}:
+        connection.execute(text("ALTER TABLE ml_prediction_logs ADD COLUMN long_wait_percent FLOAT"))
+
 def load_recorded_calls(connection):
     """Real container ship calls published by ANTAQ, Brazil's waterway transport agency."""
     if connection.execute(text("SELECT COUNT(*) FROM recorded_calls")).scalar():
@@ -66,6 +70,8 @@ STEPS = [
     (2, "Index the columns that lists are filtered by", add_indexes),
     (3, "Store berth stay predictions and likely ranges", add_stay_columns),
     (4, "Load the real port calls of 2025", load_recorded_calls),
+    (5, "Add berth plans", add_missing_tables),
+    (6, "Store the chance of a long wait", add_long_wait_column),
 ]
 
 def back_up(engine) -> None:

@@ -22,7 +22,9 @@ import { CranesView } from './pages/authority/CranesView';
 import { YardView } from './pages/authority/YardView';
 import { PredictionsView } from './pages/authority/PredictionsView';
 import { HistoryView } from './pages/authority/HistoryView';
+import { PlannerView } from './pages/authority/PlannerView';
 import { RecordsView } from './pages/authority/RecordsView';
+import { ResultsView } from './pages/authority/ResultsView';
 
 const ProtectedRoute = ({
   children,
@@ -95,6 +97,8 @@ const AppRoutes = () => {
         <Route path="/authority/yard" element={<YardView />} />
         <Route path="/authority/predictions" element={<PredictionsView />} />
         <Route path="/authority/history" element={<HistoryView />} />
+        <Route path="/authority/planner" element={<PlannerView />} />
+        <Route path="/authority/results" element={<ResultsView />} />
         <Route path="/authority/records" element={<RecordsView />} />
         <Route path="/authority/profile" element={<ProfilePage />} />
       </Route>

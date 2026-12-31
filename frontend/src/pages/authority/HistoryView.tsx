@@ -11,7 +11,8 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { useLive } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { stepNote, stepTitle, type HistoryEntry } from '../../lib/history';
-import { vesselAt, type PredictionLog } from '../../lib/port';
+import type { Prediction } from '../../lib/ai';
+import { vesselAt } from '../../lib/port';
 
 type Kind = 'REPORT' | 'PORT' | 'PREDICTION';
 
@@ -30,7 +31,7 @@ const words = (status: string) =>
 export const HistoryView: React.FC = () => {
   const { berths, cranes, yard, loading } = usePort();
   const steps = useLive<HistoryEntry[]>('/api/reports/history?limit=500');
-  const logs = useLive<PredictionLog[]>('/api/ml/predictions?limit=100');
+  const logs = useLive<Prediction[]>('/api/ml/predictions?limit=100');
   const [filter, setFilter] = useState<'ALL' | Kind>('ALL');
 
   if (loading || steps.loading || logs.loading)
@@ -78,7 +79,7 @@ export const HistoryView: React.FC = () => {
       at: l.created_at,
       kind: 'PREDICTION' as const,
       text: `Wait predicted for ${l.vessel_name}`,
-      detail: `${l.predicted_waiting_time_hours} h, ${words(l.congestion_level)} congestion`,
+      detail: [`${l.predicted_waiting_time_hours} h`, l.predicted_stay_hours !== null && `${l.predicted_stay_hours} h at the berth`].filter(Boolean).join(', '),
     })),
   ].sort((a, b) => b.at.replace('T', ' ').localeCompare(a.at.replace('T', ' ')));
 

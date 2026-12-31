@@ -34,7 +34,7 @@ export interface Report {
   assigned_berth_code: string | null;
   predicted_wait_hours: number | null;
   congestion_level: string | null;
-  confidence_score: number | null;
+  predicted_stay_hours: number | null;
 }
 
 export const DetailGrid: React.FC<{ children: React.ReactNode }> = ({ children }) => (

@@ -1,26 +1,28 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { usePort } from '../../context/PortContext';
+import { useLive } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
-import { KEEL_CLEARANCE, planAllocations, type Allocation } from '../../lib/port';
+import { KEEL_CLEARANCE, planAllocations, type Allocation, type PlannedBerth } from '../../lib/port';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Notice } from '../ui/Notice';
 import { SectionHeader } from '../ui/SectionHeader';
 import { useBerthActions } from './useBerthActions';
 
-/** Matches accepted vessels to free berths by length, depth and arrival time. */
+/** Matches accepted vessels to free berths: by the plan in use, then by length, depth and arrival time. */
 export const AllocationPlan: React.FC<{ className?: string }> = ({ className = '' }) => {
   const { reports, berths } = usePort();
   const { busy, error, allocate } = useBerthActions();
-  const plan = planAllocations(reports, berths);
+  const planned = useLive<PlannedBerth[]>('/api/planner/current').data;
+  const plan = planAllocations(reports, berths, planned ?? []);
   const ready = plan.filter((p): p is Allocation & { berth: NonNullable<Allocation['berth']> } => p.berth !== null);
 
   return (
     <Card className={className}>
       <SectionHeader
         title="Waiting for a berth"
-        subtitle={`Matched by quay length, and by depth with ${KEEL_CLEARANCE} m under the keel. First to arrive goes first.`}
+        subtitle={`Matched by quay length, and by depth with ${KEEL_CLEARANCE} m under the keel. Ships in the plan you used keep to it.`}
         actions={
           ready.length > 1 && (
             <Button size="sm" loading={busy} onClick={() => allocate(ready)}>

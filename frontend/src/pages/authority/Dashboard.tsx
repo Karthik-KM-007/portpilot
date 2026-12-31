@@ -2,11 +2,11 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import { AppLayout } from '../../components/layout/AppLayout';
-import { AllocationPlan } from '../../components/port/AllocationPlan';
 import { BerthPanel } from '../../components/port/BerthPanel';
 import { HarbourConditions } from '../../components/port/HarbourConditions';
 import { Ring, ShipProfile, WindDial, YardStacks } from '../../components/port/HarbourGraphics';
 import { QuayPlan } from '../../components/port/QuayPlan';
+import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { Notice } from '../../components/ui/Notice';
@@ -63,6 +63,16 @@ export const AuthorityOverview: React.FC = () => {
           </div>
         )}
       </section>
+
+      <Card className="mt-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="hull text-2xl leading-8">Let the AI plan the day</h2>
+          <p className="mt-1 text-ink-2">It predicts how long each ship needs, then gives every ship a berth and a time.</p>
+        </div>
+        <Button size="lg" onClick={() => navigate('/authority/planner')}>
+          Open the planner
+        </Button>
+      </Card>
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-2 xl:grid-cols-4">
         <Card className="flex flex-col justify-between [background:linear-gradient(160deg,#17473b,#0f2b25)]">
@@ -148,7 +158,6 @@ export const AuthorityOverview: React.FC = () => {
               {p.shown.length === 0 && <li className="px-3 py-8 text-ink-2">{p.open.length ? 'No vessel matches.' : 'No vessels in hand.'}</li>}
             </ul>
           </Card>
-          <AllocationPlan />
         </div>
         <div className="space-y-5">
           <Card>

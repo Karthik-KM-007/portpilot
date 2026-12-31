@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { usePort } from '../../context/PortContext';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { useBerthActions } from '../../components/port/useBerthActions';
 import { BerthTimes } from '../../components/report/BerthTimes';
+import { PlannedSlot } from '../../components/report/PlannedSlot';
 import { ReportHistory } from '../../components/report/ReportHistory';
 import { DetailGrid, ReportSections, type Report } from '../../components/report/ReportSections';
 import { Button } from '../../components/ui/Button';
@@ -118,6 +119,7 @@ export const VesselDetails: React.FC = () => {
               <Stat label="Port" value={report.receiver_port} />
             </DetailGrid>
           </Card>
+          <PlannedSlot report={report} />
           <BerthTimes report={report} />
           <ReportSections report={report} />
           <ReportHistory history={history} />
@@ -206,13 +208,16 @@ export const VesselDetails: React.FC = () => {
           )}
 
           <Card>
-            <SectionHeader title="Predicted wait" />
+            <SectionHeader title="Prediction" />
             {report.predicted_wait_hours !== null ? (
               <>
-                <p className="num hull text-[28px] leading-8">{report.predicted_wait_hours.toFixed(1)} h</p>
-                <p className="mt-1 text-ink-2">
-                  {report.congestion_level && `${report.congestion_level.charAt(0)}${report.congestion_level.slice(1).toLowerCase()} congestion`}
-                </p>
+                <dl className="grid grid-cols-2 gap-4">
+                  <Stat label="Wait for a berth" value={`${report.predicted_wait_hours.toFixed(1)} h`} />
+                  <Stat label="Time at the berth" value={report.predicted_stay_hours === null ? undefined : `${report.predicted_stay_hours.toFixed(1)} h`} />
+                </dl>
+                <Link to="/authority/predictions" className="mt-3 inline-block text-sm text-accent underline underline-offset-2">
+                  See the reasons
+                </Link>
               </>
             ) : (
               <p className="text-ink-2">Not predicted yet.</p>
@@ -227,7 +232,7 @@ export const VesselDetails: React.FC = () => {
                   await reload();
                 }}
               >
-                Run with current conditions
+                Predict again
               </Button>
             )}
             {prediction.error && (

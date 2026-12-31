@@ -1,3 +1,4 @@
+import { formatDateTime } from './format';
 import type { Report } from '../components/report/ReportSections';
 
 export interface Berth {
@@ -37,21 +38,6 @@ export interface YardBlock {
   updated_at: string;
 }
 
-export interface PredictionLog {
-  id: number;
-  report_id: number | null;
-  vessel_name: string;
-  imo_number: string | null;
-  model_name: string;
-  model_version: string;
-  predicted_waiting_time_hours: number;
-  confidence_score_percent: number;
-  congestion_level: string;
-  recommended_berth: string | null;
-  recommended_cranes: number | null;
-  created_at: string;
-}
-
 /** Yard blocks at or above this share of capacity are flagged. */
 export const YARD_LIMIT = 85;
 
@@ -88,13 +74,34 @@ export interface Allocation {
   reason: string;
 }
 
-/** Gives each accepted vessel without a berth the snuggest free one, in order of arrival. */
-export const planAllocations = (reports: Report[], berths: Berth[]): Allocation[] => {
-  const taken = new Set<number>();
-  return reports
-    .filter((r) => r.status === 'ACCEPTED' && !berthOf(r, berths))
+export interface PlannedBerth {
+  report_id: number;
+  berth_id: number;
+  start_at: string;
+}
+
+/**
+ * Which accepted vessel should get which free berth. Vessels in the plan the port chose keep to it.
+ * Any other gets the snuggest berth left, in order of arrival.
+ */
+export const planAllocations = (reports: Report[], berths: Berth[], planned: PlannedBerth[] = []): Allocation[] => {
+  const waiting = reports.filter((r) => r.status === 'ACCEPTED' && !berthOf(r, berths));
+  const slots = planned.filter((s) => waiting.some((r) => r.id === s.report_id));
+  const taken = new Set(slots.map((s) => s.berth_id));
+  return waiting
     .sort((a, b) => a.eta.localeCompare(b.eta))
     .map((report) => {
+      const slot = slots.find((s) => s.report_id === report.id);
+      const planBerth = berths.find((b) => b.id === slot?.berth_id);
+      if (slot && planBerth) {
+        const next = slots.find((s) => s.berth_id === slot.berth_id) === slot;
+        const now = next && fittingBerths(report, berths).some((b) => b.id === planBerth.id);
+        return {
+          report,
+          berth: now ? planBerth : null,
+          reason: `Planned for ${planBerth.berth_code} from ${formatDateTime(slot.start_at, false)} UTC${now ? '' : next ? '. Waiting for that berth to clear' : ', after another ship'}`,
+        };
+      }
       const berth = fittingBerths(report, berths).find((b) => !taken.has(b.id)) ?? null;
       if (berth) {
         taken.add(berth.id);
@@ -121,5 +128,3 @@ export const yardTotals = (blocks: YardBlock[]) => {
 
 export const yardStatus = (percent: number) => (percent >= YARD_LIMIT ? 'WARNING' : percent < 70 ? 'OPTIMAL' : 'NORMAL');
 
-/** The model names a berth as "Berth B-04 (ULCV Mega Pier)". Some saved records hold only part of that. */
-export const berthCode = (text: string | null | undefined) => text?.match(/B-\d+/)?.[0] ?? null;

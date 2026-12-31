@@ -166,6 +166,53 @@ class ApiTest(unittest.TestCase):
         self.refused(409, "PATCH", f"/api/reports/{report['id']}/status", self.port,
                      {"status": "ACCEPTED", "seen_updated_at": "2026-01-01T00:00:00Z"})
 
+    # --- predictions and the planner --------------------------------------
+
+    def test_a_report_is_predicted(self):
+        report = self.send(vessel_name="Predict Me", total_containers=2500)
+        self.assertGreater(report["predicted_stay_hours"], 5)
+        answer = self.ok("POST", f"/api/ml/predict/{report['id']}", self.port)
+        for part in ("wait", "stay"):
+            got = answer["details"][part]
+            self.assertLessEqual(got["low"], got["hours"])
+            self.assertLessEqual(got["hours"], got["high"])
+            self.assertTrue(got["reasons"])
+        self.refused(403, "POST", f"/api/ml/predict/{report['id']}", self.agent)
+
+    def test_more_containers_need_more_time(self):
+        stays = [self.send(total_containers=n)["predicted_stay_hours"] for n in (300, 1500, 4500)]
+        self.assertEqual(stays, sorted(stays))
+
+    def test_example_plan_and_what_if(self):
+        calm = self.ok("POST", "/api/planner/plan", self.port, {"example": True})
+        self.assertEqual(len(calm["slots"]), 12)
+        self.assertLessEqual(calm["totals"]["plan"]["waiting_hours"], calm["totals"]["first_come"]["waiting_hours"])
+        for problem in ({"storm": {"starts_in": 6, "hours": 12}}, {"broken_crane": "QC-01"}, {"late": {"ship": "example-0", "hours": 12}}):
+            result = self.ok("POST", "/api/planner/plan", self.port, {"example": True, **problem})
+            self.assertTrue(result["changed"])
+            self.assertEqual(len(result["slots"]), 12)
+        for wrong in ({"broken_crane": "QC-99"}, {"late": {"ship": "nobody", "hours": 5}}, {"storm": {"starts_in": 0, "hours": 500}}):
+            self.refused(422, "POST", "/api/planner/plan", self.port, {"example": True, **wrong})
+        self.refused(403, "POST", "/api/planner/plan", self.agent, {"example": True})
+
+    def test_using_a_plan_tells_the_agent(self):
+        report = self.send(vessel_name="Plan Me", vessel_length=200, vessel_draft=9)["id"]
+        self.ok("PATCH", f"/api/reports/{report}/status", self.port, {"status": "ACCEPTED"})
+        self.assertIsNone(self.ok("GET", f"/api/planner/slot/{report}", self.agent))
+        self.ok("POST", "/api/planner/use", self.port)
+        slot = self.ok("GET", f"/api/planner/slot/{report}", self.agent)
+        self.assertIn(report, [s["report_id"] for s in self.ok("GET", "/api/planner/current", self.port)])
+        self.assertRegex(slot["berth_code"], r"^B-0\d$")
+        self.assertLess(slot["start_at"], slot["end_at"])
+        self.assertTrue(any(n["message"].startswith("Plan Me is planned for berth") for n in self.ok("GET", "/api/notifications", self.agent)))
+
+    def test_results_are_published(self):
+        results = self.ok("GET", "/api/ml/results", self.port)
+        used = next(c for c in results["stay"]["compared"] if c.get("used"))
+        usual = next(c for c in results["stay"]["compared"] if c["name"].startswith("The port"))
+        self.assertLess(used["mae"], usual["mae"])
+        self.assertIn("saved_percent", results["planning"]["total"])
+
     # --- accounts ----------------------------------------------------------
 
     def test_new_agent_account(self):

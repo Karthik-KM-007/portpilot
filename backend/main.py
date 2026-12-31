@@ -5,7 +5,6 @@ import re
 import time
 from typing import List, Optional
 from datetime import datetime, timezone
-import json
 
 from fastapi import FastAPI, Depends, HTTPException, status, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,7 +24,8 @@ import auth
 import migrate
 import notify
 from database import get_db, get_db_engine_type
-from routers import accounts, notifications, records
+from forecast import as_utc, score
+from routers import accounts, notifications, planner, predictions, records
 
 migrate.upgrade()
 
@@ -58,6 +58,8 @@ app.add_middleware(
 app.include_router(accounts.router)
 app.include_router(notifications.router)
 app.include_router(records.router)
+app.include_router(predictions.router)
+app.include_router(planner.router)
 
 # ---------------------------------------------------------------------------
 # Root & Health Endpoints
@@ -78,127 +80,6 @@ def root():
 # ---------------------------------------------------------------------------
 # Shared Helpers
 # ---------------------------------------------------------------------------
-
-def extract_berth_code(text: Optional[str]) -> Optional[str]:
-    """The model names a berth as "Berth B-02 (Deepwater Quay)". Only the code is stored."""
-    match = re.search(r"B-\d+", text or "")
-    return match.group(0) if match else None
-
-def as_utc(value: Optional[datetime]) -> Optional[datetime]:
-    """SQLite returns times without a zone. They are all stored in UTC."""
-    if value is None:
-        return None
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
-
-# ---------------------------------------------------------------------------
-# Machine Learning Endpoints (Waiting-Time Prediction & Model Benchmark)
-# ---------------------------------------------------------------------------
-
-@app.post("/api/ml/predict", response_model=schemas.MLPredictResponse)
-def predict_vessel_waiting_time(
-    req: schemas.MLPredictRequest,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """
-    Predict vessel turnaround waiting time using production XGBoost model.
-    Evaluates draft constraints, quay occupancy, available cranes, and weather.
-    """
-    try:
-        from predictor import WaitingTimePredictor
-        predictor = WaitingTimePredictor()
-        prediction = predictor.predict(
-            vessel_type=req.vessel_type,
-            vessel_length_m=req.vessel_length_m,
-            vessel_draft_m=req.vessel_draft_m,
-            total_teu=req.total_teu,
-            berth_occupancy_ratio=req.berth_occupancy_ratio,
-            available_cranes=req.available_cranes,
-            yard_density_percent=req.yard_density_percent,
-            wind_speed_knots=req.wind_speed_knots,
-            eta=req.eta
-        )
-
-        # Log prediction to database
-        log_entry = models.MLPredictionLog(
-            report_id=req.report_id,
-            vessel_name=req.vessel_name or "Unknown Vessel",
-            imo_number=req.imo_number,
-            vessel_type=req.vessel_type,
-            model_name=prediction["model_name"],
-            model_version=prediction["model_version"],
-            predicted_waiting_time_hours=prediction["predicted_waiting_time_hours"],
-            confidence_score_percent=prediction["confidence_score_percent"],
-            congestion_level=prediction["congestion_level"],
-            recommended_berth=prediction["recommended_berth"],
-            recommended_cranes=prediction["recommended_cranes"],
-            features_json=json.dumps(prediction["operational_factors"])
-        )
-        db.add(log_entry)
-
-        # If linked to an arrival report, update the report record with ML insights
-        if req.report_id:
-            report = db.query(models.VesselArrivalReport).filter(models.VesselArrivalReport.id == req.report_id).first()
-            if report:
-                report.predicted_wait_hours = prediction["predicted_waiting_time_hours"]
-                report.congestion_level = prediction["congestion_level"]
-                report.confidence_score = prediction["confidence_score_percent"]
-                if not report.assigned_berth_code:
-                    report.assigned_berth_code = extract_berth_code(prediction["recommended_berth"])
-
-        db.commit()
-        return prediction
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"ML Prediction Engine Error: {str(e)}")
-
-@app.get("/api/ml/metrics", response_model=schemas.MLModelMetricsResponse)
-def get_ml_metrics():
-    """
-    Returns comparative evaluation metrics for Random Forest vs XGBoost models:
-    MAE, RMSE, R2-score, training sample size, and top feature importances.
-    """
-    try:
-        from predictor import WaitingTimePredictor
-        predictor = WaitingTimePredictor()
-        return predictor.get_metrics()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to load ML model metrics: {str(e)}")
-
-@app.post("/api/ml/retrain")
-def retrain_ml_models(
-    current_user: models.User = Depends(auth.get_current_port_authority)
-):
-    """
-    Triggers automated retraining of Random Forest and XGBoost models,
-    reevaluates metrics, selects the superior model, and saves production artifacts.
-    """
-    try:
-        from train import train_and_evaluate
-        metrics = train_and_evaluate()
-        # Reload singleton model in predictor
-        from predictor import WaitingTimePredictor
-        predictor = WaitingTimePredictor()
-        predictor._load_model()
-        return {
-            "status": "success",
-            "message": "Models successfully retrained and evaluated.",
-            "metrics": metrics
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Retraining error: {str(e)}")
-
-@app.get("/api/ml/predictions", response_model=List[schemas.MLPredictionLogResponse])
-def get_ml_predictions_history(
-    limit: int = Query(default=20, le=100),
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """List recent ML prediction logs."""
-    query = db.query(models.MLPredictionLog)
-    if current_user.role == models.RoleEnum.SHIPPING_AGENT:
-        query = query.join(models.MLPredictionLog.report).filter(models.VesselArrivalReport.sender_id == current_user.id)
-    return query.order_by(models.MLPredictionLog.created_at.desc()).limit(limit).all()
 
 # ---------------------------------------------------------------------------
 # Port Physical Resources Endpoints (Berths, Cranes, Yard)
@@ -437,42 +318,6 @@ def get_ports(db: Session = Depends(get_db), current_user: models.User = Depends
     """Ports a report can be sent to."""
     return port_names(db)
 
-def score_report(data: schemas.ReportCreate) -> dict:
-    """Wait prediction and suggested berth for a report. All None when the model is unavailable."""
-    try:
-        from predictor import WaitingTimePredictor
-        result = WaitingTimePredictor().predict(
-            vessel_type=data.vessel_type,
-            vessel_length_m=data.vessel_length or 300.0,
-            vessel_draft_m=data.vessel_draft or 13.5,
-            total_teu=data.total_containers or 5000,
-            eta=data.eta
-        )
-        return {
-            "predicted_wait_hours": result["predicted_waiting_time_hours"],
-            "congestion_level": result["congestion_level"],
-            "confidence_score": result["confidence_score_percent"],
-            "assigned_berth_code": extract_berth_code(result["recommended_berth"]),
-        }
-    except Exception as e:
-        print(f"Warning: ML inline prediction skipped: {e}")
-        return dict.fromkeys(("predicted_wait_hours", "congestion_level", "confidence_score", "assigned_berth_code"))
-
-def log_report_score(db: Session, report: models.VesselArrivalReport, score: dict) -> None:
-    if score["predicted_wait_hours"] is None:
-        return
-    db.add(models.MLPredictionLog(
-        report_id=report.id,
-        vessel_name=report.vessel_name,
-        imo_number=report.imo_number,
-        vessel_type=report.vessel_type,
-        predicted_waiting_time_hours=score["predicted_wait_hours"],
-        confidence_score_percent=score["confidence_score"],
-        congestion_level=score["congestion_level"],
-        recommended_berth=score["assigned_berth_code"],
-        features_json=json.dumps({"containers": report.total_containers, "draft": report.vessel_draft})
-    ))
-
 @app.post("/api/reports", response_model=schemas.ReportResponse, status_code=status.HTTP_201_CREATED)
 def create_report(
     report_data: schemas.ReportCreate,
@@ -487,9 +332,6 @@ def create_report(
     destination = resolve_port(db, report_data.destination_port, is_send)
     init_status = models.ReportStatusEnum.SENT if is_send else models.ReportStatusEnum.DRAFT
     now = datetime.now(timezone.utc)
-
-    # ML Turnaround Prediction integration
-    score = score_report(report_data)
 
     report = models.VesselArrivalReport(
         report_number=generate_report_number(db),
@@ -512,7 +354,6 @@ def create_report(
         reefer_containers=report_data.reefer_containers or 0,
         hazardous_containers=report_data.hazardous_containers or 0,
         cargo_description=report_data.cargo_description,
-        **score,
         sent_at=now if is_send else None,
     )
     # Two reports sent at the same moment can pick the same number. The later one takes the next.
@@ -538,8 +379,8 @@ def create_report(
     )
     db.add(history)
 
-    # Also log to ML predictions table
-    log_report_score(db, report, score)
+    # Predict the wait and the berth stay. A report still goes through without them.
+    score(db, report)
     if is_send:
         notify.tell_port(db, report, f"New arrival report: {report.vessel_name}")
 
@@ -753,10 +594,7 @@ def edit_report(
         now = datetime.now(timezone.utc)
         report.receiver_port = report.destination_port
         if changes:
-            score = score_report(report_data)
-            for field, value in score.items():
-                setattr(report, field, value)
-            log_report_score(db, report, score)
+            score(db, report)
 
         note = f"Changed {'; '.join(changes)}" if changes else "No details changed"
         db.add(models.ReportStatusHistory(

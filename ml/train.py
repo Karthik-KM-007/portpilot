@@ -1,186 +1,197 @@
 """
-PortPilot AI — Machine Learning Model Training & Comparative Evaluation
-Trains and compares Random Forest and XGBoost regressors on vessel waiting-time prediction.
-Evaluates using MAE, RMSE, and R2, selects the superior model, and saves artifacts for production.
-"""
+Trains and tests both models on real container ship calls (ANTAQ, Brazil, 2025), then measures what planning
+with them saves. Run it from the ml folder:
 
-import os
+    ..\\backend\\venv\\Scripts\\python.exe train.py
+
+The models learn from ships that arrived from February to September, and are tested on October to December,
+which they have never seen. The files the app uses are then trained on the whole year.
+"""
 import json
+import os
+from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime, timezone
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timezone
-import joblib
-
-from sklearn.model_selection import train_test_split
-from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_absolute_error, root_mean_squared_error, r2_score
-from xgboost import XGBRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, r2_score, roc_auc_score
+from xgboost import XGBClassifier, XGBRegressor
 
-def build_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Engineer domain-specific maritime features."""
-    data = df.copy()
-    data["teu_per_length"] = data["total_teu"] / (data["vessel_length_m"] + 1e-5)
-    data["draft_occupancy_stress"] = data["vessel_draft_m"] * data["berth_occupancy_ratio"]
-    data["wind_crane_ratio"] = data["wind_speed_knots"] / (data["available_cranes"] + 1e-5)
-    data["sin_hour"] = np.sin(2 * np.pi * data["arrival_hour"] / 24.0)
-    data["cos_hour"] = np.cos(2 * np.pi * data["arrival_hour"] / 24.0)
-    return data
+from features import COLUMNS
+from planner import KNOWN_AHEAD, replay
 
-def train_and_evaluate(data_path: str = None, models_dir: str = None) -> dict:
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    if data_path is None:
-        data_path = os.path.join(base_dir, "data", "vessel_turnaround_dataset.csv")
-    if models_dir is None:
-        models_dir = os.path.join(base_dir, "models")
-    os.makedirs(models_dir, exist_ok=True)
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "data", "brazil_container_calls_2025.csv")
+OUT = os.path.join(HERE, "models")
+THREADS = 4  # keeps a laptop cool
+QUANTILES = [0.1, 0.5, 0.9]
+LONG_WAIT = 24
+START, CUT = pd.Timestamp("2025-02-01"), pd.Timestamp("2025-10-01")
+SOURCE = "ANTAQ, Estatístico Aquaviário, 2025"
 
-    print(f"Loading maritime training data from: {data_path}")
-    df = pd.read_csv(data_path)
-    df_feat = build_features(df)
+def load() -> pd.DataFrame:
+    """Adds what was known when each ship arrived. Only the day a ship left is published, so noon is assumed."""
+    c = pd.read_csv(DATA, parse_dates=["departed_on"])
+    c["wait"], c["stay"] = c.wait_hours, c.stay_hours
+    c["left"] = c.departed_on + pd.Timedelta(hours=12)
+    c["berthed"] = c.left - pd.to_timedelta(c.stay, unit="h")
+    c["arrived"] = c.berthed - pd.to_timedelta(c.wait, unit="h")
+    c["international"] = (c.trade == "INTERNATIONAL").astype(int)
+    day = np.timedelta64(1, "D")
+    ports = []
+    for _, g in c.sort_values("arrived").groupby("port_code"):
+        g = g.copy()
+        berths = g.berth_code.nunique()
+        left_day, today = g.departed_on.values, g.arrived.dt.floor("D").values
+        arrived, berthed, left = g.arrived.values, g.berthed.values, g.left.values
+        wait, stay, teu = g.wait.values, g.stay.values, g.teu.values
+        rows = []
+        for k in range(len(g)):
+            age = today[k] - left_day  # only ships that left on an earlier day are known
+            week, month = (age >= day) & (age <= 7 * day), (age >= day) & (age <= 30 * day)
+            t = arrived[k]
+            rows.append({
+                "berths": berths,
+                "busy": ((berthed <= t) & (left > t)).sum() / berths,
+                "queue": ((arrived < t) & (berthed > t)).sum() / berths,
+                "wait7": wait[week].mean() if week.any() else np.nan,
+                "wait30": wait[month].mean() if month.any() else np.nan,
+                "stay30": stay[month].mean() if month.any() else np.nan,
+                "pace30": teu[month].sum() / stay[month].sum() if month.any() else np.nan,
+                "calls7": week.sum() / berths,
+            })
+        ports.append(g.join(pd.DataFrame(rows, index=g.index)))
+    c = pd.concat(ports).sort_values(["arrived", "call_id"]).reset_index(drop=True)
+    return c[c.arrived >= START].reset_index(drop=True)
 
-    cat_features = ["vessel_type"]
-    num_features = [
-        "vessel_length_m", "vessel_draft_m", "total_teu",
-        "berth_occupancy_ratio", "available_cranes", "yard_density_percent",
-        "wind_speed_knots", "is_weekend", "teu_per_length",
-        "draft_occupancy_stress", "wind_crane_ratio", "sin_hour", "cos_hour"
+SHAPE = dict(n_estimators=350, learning_rate=0.04, max_depth=5, subsample=0.8, colsample_bytree=0.8,
+             min_child_weight=8, tree_method="hist", n_jobs=THREADS, random_state=42)
+
+def hours_model() -> XGBRegressor:
+    """Gives three answers at once: a low, a middle and a high number of hours."""
+    return XGBRegressor(objective="reg:quantileerror", quantile_alpha=np.array(QUANTILES), **SHAPE)
+
+def long_wait_model() -> XGBClassifier:
+    return XGBClassifier(objective="binary:logistic", **{**SHAPE, "n_estimators": 200, "max_depth": 4})
+
+def middle(model, X) -> np.ndarray:
+    return np.sort(model.predict(X), axis=1).clip(min=0)
+
+def scores(actual, predicted) -> dict:
+    return {"mae": round(float(mean_absolute_error(actual, predicted)), 2),
+            "median_error": round(float(np.median(np.abs(actual - predicted))), 2),
+            "r2": round(float(r2_score(actual, predicted)), 3)}
+
+def compare(train: pd.DataFrame, test: pd.DataFrame, target: str) -> tuple:
+    X, T, y, actual = train[COLUMNS], test[COLUMNS], train[target], test[target].values
+    fill = X.median()
+    model = hours_model().fit(X, y)
+    low, mid, high = middle(model, T).T
+    usual = test.port_code.map(train.groupby("port_code")[target].median()).fillna(y.median()).values
+    forest = RandomForestRegressor(200, min_samples_leaf=5, max_features=0.5, n_jobs=THREADS, random_state=42).fit(X.fillna(fill), y)
+    line = LinearRegression().fit(X.fillna(fill), y)
+    table = [
+        {"name": "Same guess for every ship", **scores(actual, np.full(len(test), y.median()))},
+        {"name": "The port's usual value", **scores(actual, usual)},
+        {"name": "Linear regression", **scores(actual, line.predict(T.fillna(fill)))},
+        {"name": "Random forest", **scores(actual, forest.predict(T.fillna(fill)))},
+        {"name": "XGBoost", **scores(actual, mid), "used": True},
     ]
-
-    X = df_feat[cat_features + num_features]
-    y = df_feat["waiting_time_hours"]
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, random_state=42
-    )
-
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), cat_features),
-            ("num", StandardScaler(), num_features)
-        ]
-    )
-
-    # 1. Random Forest Regressor Pipeline
-    print("Training Candidate 1: Random Forest Regressor...")
-    rf_pipeline = Pipeline([
-        ("preprocessor", preprocessor),
-        ("regressor", RandomForestRegressor(
-            n_estimators=160,
-            max_depth=14,
-            min_samples_split=4,
-            min_samples_leaf=2,
-            random_state=42,
-            n_jobs=-1
-        ))
-    ])
-    rf_pipeline.fit(X_train, y_train)
-    rf_pred = rf_pipeline.predict(X_test)
-
-    rf_mae = float(mean_absolute_error(y_test, rf_pred))
-    rf_rmse = float(root_mean_squared_error(y_test, rf_pred))
-    rf_r2 = float(r2_score(y_test, rf_pred))
-
-    # 2. XGBoost Regressor Pipeline
-    print("Training Candidate 2: XGBoost Regressor...")
-    xgb_pipeline = Pipeline([
-        ("preprocessor", preprocessor),
-        ("regressor", XGBRegressor(
-            n_estimators=180,
-            learning_rate=0.06,
-            max_depth=5,
-            subsample=0.85,
-            colsample_bytree=0.85,
-            random_state=42,
-            n_jobs=-1
-        ))
-    ])
-    xgb_pipeline.fit(X_train, y_train)
-    xgb_pred = xgb_pipeline.predict(X_test)
-
-    xgb_mae = float(mean_absolute_error(y_test, xgb_pred))
-    xgb_rmse = float(root_mean_squared_error(y_test, xgb_pred))
-    xgb_r2 = float(r2_score(y_test, xgb_pred))
-
-    print("\n=================== MODEL BENCHMARK COMPARISON ===================")
-    print(f"Random Forest  ->  MAE: {rf_mae:.4f}h | RMSE: {rf_rmse:.4f}h | R2: {rf_r2:.4f}")
-    print(f"XGBoost        ->  MAE: {xgb_mae:.4f}h | RMSE: {xgb_rmse:.4f}h | R2: {xgb_r2:.4f}")
-
-    # Model Selection (lower RMSE and higher R2)
-    if xgb_rmse <= rf_rmse:
-        winning_name = "XGBoost Regressor"
-        winning_pipeline = xgb_pipeline
-        winning_metrics = {"mae": xgb_mae, "rmse": xgb_rmse, "r2": xgb_r2}
-    else:
-        winning_name = "Random Forest Regressor"
-        winning_pipeline = rf_pipeline
-        winning_metrics = {"mae": rf_mae, "rmse": rf_rmse, "r2": rf_r2}
-
-    print(f"\n[WINNER SELECTED]: {winning_name} (RMSE: {winning_metrics['rmse']:.4f}h)")
-
-    # Save models
-    best_model_path = os.path.join(models_dir, "best_model.joblib")
-    rf_model_path = os.path.join(models_dir, "random_forest_model.joblib")
-    xgb_model_path = os.path.join(models_dir, "xgboost_model.joblib")
-
-    joblib.dump(winning_pipeline, best_model_path)
-    joblib.dump(rf_pipeline, rf_model_path)
-    joblib.dump(xgb_pipeline, xgb_model_path)
-
-    # Feature Importances extraction from winning model
-    encoded_cat_names = list(winning_pipeline.named_steps["preprocessor"].named_transformers_["cat"].get_feature_names_out(cat_features))
-    all_feature_names = encoded_cat_names + num_features
-    importances = winning_pipeline.named_steps["regressor"].feature_importances_
-    feat_imp = sorted(
-        [{"feature": name, "importance": round(float(imp), 4)} for name, imp in zip(all_feature_names, importances)],
-        key=lambda x: x["importance"],
-        reverse=True
-    )
-
-    metrics_report = {
-        "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
-        "dataset_info": {
-            "source": "Port of Rotterdam / European Container Terminal Queue Simulation",
-            "provenance": "SYNTHETIC_BENCHMARK_ROTTERDAM_QUEUE_V1",
-            "total_records": len(df),
-            "train_samples": len(X_train),
-            "test_samples": len(X_test),
-        },
-        "models": {
-            "Random Forest Regressor": {
-                "algorithm": "RandomForestRegressor(n_estimators=160, max_depth=14)",
-                "mae": round(rf_mae, 4),
-                "rmse": round(rf_rmse, 4),
-                "r2_score": round(rf_r2, 4),
-            },
-            "XGBoost Regressor": {
-                "algorithm": "XGBRegressor(n_estimators=180, learning_rate=0.06, max_depth=5)",
-                "mae": round(xgb_mae, 4),
-                "rmse": round(xgb_rmse, 4),
-                "r2_score": round(xgb_r2, 4),
-            }
-        },
-        "selected_model": {
-            "name": winning_name,
-            "selection_criteria": "Lowest Root Mean Squared Error (RMSE) on 20% holdout test split",
-            "metrics": {
-                "mae_hours": round(winning_metrics["mae"], 4),
-                "rmse_hours": round(winning_metrics["rmse"], 4),
-                "r2_score": round(winning_metrics["r2"], 4)
-            },
-            "top_feature_importances": feat_imp[:8]
-        }
+    return model, {
+        "compared": table,
+        "in_range_percent": round(100 * float(((actual >= low) & (actual <= high)).mean()), 1),
+        "within_6h_percent": round(100 * float((np.abs(actual - mid) <= 6).mean()), 1),
+        "importance": [{"feature": f, "share": round(float(s), 4)} for f, s in
+                       sorted(zip(COLUMNS, model.feature_importances_), key=lambda x: -x[1])],
     }
 
-    metrics_json_path = os.path.join(models_dir, "model_metrics.json")
-    with open(metrics_json_path, "w", encoding="utf-8") as f:
-        json.dump(metrics_report, f, indent=2)
+# ---------------------------------------------------------------------------
+# Does planning with these predictions save waiting?
+# ---------------------------------------------------------------------------
 
-    print(f"[OK] Best model exported to: {best_model_path}")
-    print(f"[OK] Metrics report exported to: {metrics_json_path}")
-    return metrics_report
+# At these two public ports the berths belong to several companies, so a ship cannot use any free one
+SEVERAL_OPERATORS = {"BRSSZ", "BRRIO"}
+
+def experiment(test: pd.DataFrame, traffic: float = 1.0) -> dict:
+    """
+    The held-out months again, with the hour each ship left drawn at random, three times over.
+    Traffic of 1.2 brings the same ships in 20% faster, to see what happens as a port fills up.
+    """
+    rows, everything = [], {"first": [], "plan": [], "perfect": []}
+    for code, g in test.groupby("port_code"):
+        share = g.berth_code.value_counts(normalize=True)
+        berths = int((share >= 0.05).sum())
+        if code in SEVERAL_OPERATORS or berths < 2 or len(g) < 60:
+            continue
+        waits = {k: [] for k in everything}
+        for seed in range(3):
+            rng = np.random.default_rng(seed)
+            shift = rng.uniform(-12, 12, len(g))
+            hour = (g.arrived - g.arrived.min()).dt.total_seconds().values / 3600 + shift
+            calls = list(zip((hour - hour.min()) / traffic, g.stay.values, g.predicted_stay.values))
+            waits["first"] += replay(calls, berths, planned=False)
+            waits["plan"] += replay(calls, berths, planned=True)
+            waits["perfect"] += replay(calls, berths, planned=True, know_stay=True)
+        for k in waits:
+            everything[k] += waits[k]
+        rows.append({"port_code": code, "name": g.port_name.iloc[0], "ships": len(g), "berths": berths, **summary(waits)})
+        if traffic == 1:
+            print(rows[-1])
+    return {"ships": sum(r["ships"] for r in rows), "runs": 3, "known_ahead_hours": KNOWN_AHEAD,
+            "total": summary(everything), "ports": sorted(rows, key=lambda r: -r["first"]["mean"])}
+
+def summary(waits: dict) -> dict:
+    out = {}
+    for k, w in waits.items():
+        w = np.array(w)
+        out[k] = {"mean": round(float(w.mean()), 2), "p90": round(float(np.percentile(w, 90)), 1),
+                  "max": round(float(w.max()), 1), "over_day_percent": round(100 * float((w > LONG_WAIT).mean()), 1)}
+    first = np.mean(waits["first"])
+    out["saved_percent"] = round(100 * float(1 - np.mean(waits["plan"]) / first), 1) if first else 0.0
+    return out
+
+def main():
+    calls = load()
+    train, test = calls[calls.arrived < CUT], calls[calls.arrived >= CUT].copy()
+    print(len(train), "ships to learn from,", len(test), "to test on")
+    report = {"trained_at": datetime.now(timezone.utc).isoformat(), "source": SOURCE, "calls": len(calls),
+              "train": len(train), "test": len(test), "ports": int(calls.port_code.nunique()),
+              "learned_from": "February to September 2025", "tested_on": "October to December 2025"}
+    _, report["wait"] = compare(train, test, "wait")
+    stay_model, report["stay"] = compare(train, test, "stay")
+    late = long_wait_model().fit(train[COLUMNS], train.wait > LONG_WAIT)
+    chance = late.predict_proba(test[COLUMNS])[:, 1]
+    actual = (test.wait > LONG_WAIT).values
+    usual = test.port_code.map((train.wait > LONG_WAIT).groupby(train.port_code).mean()).fillna(0.25)
+    report["long_wait"] = {
+        "hours": LONG_WAIT, "auc": round(float(roc_auc_score(actual, chance)), 3),
+        "auc_port_usual": round(float(roc_auc_score(actual, usual)), 3), "share_percent": round(100 * float(actual.mean()), 1),
+        "checked": [{"said": f"{int(a * 100)} to {int(b * 100)}%", "ships": int(m.sum()), "happened_percent": round(100 * float(actual[m].mean()), 1)}
+                    for a, b in ((0, .1), (.1, .25), (.25, .5), (.5, 1)) if (m := (chance >= a) & (chance < b + (b == 1))).any()]}
+    for k in ("wait", "stay"):
+        print(k, json.dumps(report[k], indent=1))
+    print(json.dumps(report["long_wait"], indent=1))
+    test["predicted_stay"] = middle(stay_model, test[COLUMNS])[:, 1].clip(min=1)
+    report["planning"] = experiment(test)
+    busier = (1.1, 1.2, 1.3)
+    with ProcessPoolExecutor(len(busier)) as pool:
+        runs = pool.map(experiment, [test] * len(busier), busier)
+        report["planning"]["busier"] = [{"traffic_percent": 100, **report["planning"]["total"]}] + [
+            {"traffic_percent": round(100 * t), **r["total"]} for t, r in zip(busier, runs)]
+    for r in report["planning"]["busier"]:
+        print(r)
+
+    os.makedirs(OUT, exist_ok=True)
+    for name, model, y in (("wait", hours_model(), calls.wait), ("stay", hours_model(), calls.stay), ("long_wait", long_wait_model(), calls.wait > LONG_WAIT)):
+        model.fit(calls[COLUMNS], y).save_model(os.path.join(OUT, f"{name}.ubj"))
+    # A port with no history of its own yet is given these middle values
+    report["typical"] = {c: round(float(v), 3) for c, v in calls[COLUMNS].median().items()}
+    report["largest_teu"] = float(calls.teu.quantile(0.999))
+    with open(os.path.join(OUT, "report.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(report, f, indent=1, ensure_ascii=False)
+    return report
 
 if __name__ == "__main__":
-    train_and_evaluate()
+    main()

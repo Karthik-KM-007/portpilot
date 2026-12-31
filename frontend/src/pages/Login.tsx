@@ -84,7 +84,7 @@ const Login: React.FC = () => {
       <div aria-hidden="true" className="absolute inset-x-0 top-0 -z-10 h-[min(860px,100dvh)] bg-gradient-to-b from-canvas/70 via-canvas/10 to-canvas" />
       <header className="mx-auto max-w-[1240px] px-5 pt-7 sm:px-8">
         <Logo />
-        <h1 className="hull mt-9 max-w-[16ch] text-[38px] leading-[1.05] sm:text-[60px]">Every ship, berth and box in Rotterdam</h1>
+        <h1 className="hull mt-9 max-w-[16ch] text-[38px] leading-[1.05] sm:text-[60px]">The AI that plans the port’s day</h1>
       </header>
 
       <main className="mx-auto mt-9 grid w-full max-w-[1240px] grid-cols-1 items-start gap-6 px-5 pb-12 sm:px-8 lg:grid-cols-[420px_minmax(0,460px)] lg:justify-between">

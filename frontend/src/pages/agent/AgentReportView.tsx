@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { BerthTimes } from '../../components/report/BerthTimes';
+import { PlannedSlot } from '../../components/report/PlannedSlot';
 import { ReportHistory } from '../../components/report/ReportHistory';
 import { DetailGrid, ReportSections, type Report } from '../../components/report/ReportSections';
 import { Button } from '../../components/ui/Button';
@@ -110,8 +111,10 @@ const AgentReportView: React.FC = () => {
                 label="Predicted wait"
                 value={report.predicted_wait_hours === null ? undefined : `${report.predicted_wait_hours.toFixed(1)} h`}
               />
+              <Stat label="Predicted time at the berth" value={report.predicted_stay_hours === null ? undefined : `${report.predicted_stay_hours.toFixed(1)} h`} />
             </DetailGrid>
           </Card>
+          <PlannedSlot report={report} />
           <BerthTimes report={report} />
           <ReportSections report={report} />
           <ReportHistory history={history} />

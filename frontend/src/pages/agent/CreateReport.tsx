@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { usePort } from '../../context/PortContext';
 import { errorText, useApi, useLive } from '../../lib/api';
-import { modelReady } from '../../lib/model';
 import type { Report } from '../../components/report/ReportSections';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { Card } from '../../components/ui/Card';
@@ -118,8 +117,6 @@ const CreateReport: React.FC<{ editing?: Report }> = ({ editing }) => {
     }
     if (action === 'send') setLoading(true); else setDraftLoading(true);
     try {
-      // The server scores the wait as it saves. A report still goes through if the model is down.
-      await modelReady().catch(() => undefined);
       const res = editing
         ? await send<Report>('put', `/api/reports/${editing.id}`, buildPayload(action))
         : await send<Report>('post', '/api/reports', buildPayload(action));
