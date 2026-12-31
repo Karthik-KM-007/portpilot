@@ -1,10 +1,11 @@
 {
- "trained_at": "2026-12-31T08:35:49.814750+00:00",
+ "trained_at": "2026-12-31T16:18:45.905884+00:00",
  "source": "ANTAQ, Estatístico Aquaviário, 2025",
  "calls": 7972,
  "train": 5815,
  "test": 2157,
  "ports": 20,
+ "terminals": 25,
  "learned_from": "February to September 2025",
  "tested_on": "October to December 2025",
  "wait": {
@@ -17,72 +18,122 @@
    },
    {
     "name": "The port's usual value",
-    "mae": 18.08,
-    "median_error": 6.82,
-    "r2": -0.091
+    "mae": 18.03,
+    "median_error": 6.78,
+    "r2": -0.087
    },
    {
     "name": "Linear regression",
-    "mae": 18.96,
-    "median_error": 11.98,
-    "r2": 0.161
+    "mae": 18.65,
+    "median_error": 11.65,
+    "r2": 0.174
    },
    {
     "name": "Random forest",
-    "mae": 18.75,
-    "median_error": 12.15,
-    "r2": 0.165
+    "mae": 18.0,
+    "median_error": 10.8,
+    "r2": 0.192
    },
    {
     "name": "XGBoost",
-    "mae": 16.54,
-    "median_error": 6.35,
-    "r2": 0.047,
+    "mae": 16.07,
+    "median_error": 5.41,
+    "r2": 0.086,
     "used": true
    }
   ],
-  "in_range_percent": 76.6,
-  "within_6h_percent": 48.5,
+  "in_range_percent": 81.9,
+  "within_6h_percent": 52.2,
   "importance": [
    {
-    "feature": "queue",
-    "share": 0.2775
+    "feature": "busy",
+    "label": "Share of berths in use",
+    "hours": 2.77
    },
    {
-    "feature": "busy",
-    "share": 0.1763
+    "feature": "backlog",
+    "label": "Work ahead of this ship",
+    "hours": 2.63
    },
    {
     "feature": "wait30",
-    "share": 0.1395
+    "label": "Waits over the last month",
+    "hours": 1.68
    },
    {
-    "feature": "international",
-    "share": 0.0832
+    "feature": "ship_wait",
+    "label": "This ship's earlier waits here",
+    "hours": 1.45
+   },
+   {
+    "feature": "queue",
+    "label": "Ships already waiting",
+    "hours": 0.56
    },
    {
     "feature": "wait7",
-    "share": 0.0755
-   },
-   {
-    "feature": "teu",
-    "share": 0.0594
-   },
-   {
-    "feature": "stay30",
-    "share": 0.0523
-   },
-   {
-    "feature": "calls7",
-    "share": 0.0517
+    "label": "Waits over the last week",
+    "hours": 0.55
    },
    {
     "feature": "pace30",
-    "share": 0.0505
+    "label": "Containers handled an hour lately",
+    "hours": 0.48
+   },
+   {
+    "feature": "calls7",
+    "label": "Ships served in the last week",
+    "hours": 0.42
+   },
+   {
+    "feature": "international",
+    "label": "International voyage",
+    "hours": 0.41
+   },
+   {
+    "feature": "last3",
+    "label": "Waits of the last three ships",
+    "hours": 0.27
+   },
+   {
+    "feature": "ship_stay",
+    "label": "This ship's earlier stays here",
+    "hours": 0.27
+   },
+   {
+    "feature": "queue_age",
+    "label": "Time the waiting ships have waited",
+    "hours": 0.24
+   },
+   {
+    "feature": "queue_oldest",
+    "label": "Longest wait in the queue now",
+    "hours": 0.22
+   },
+   {
+    "feature": "teu",
+    "label": "Containers to handle",
+    "hours": 0.22
+   },
+   {
+    "feature": "stay30",
+    "label": "Stays over the last month",
+    "hours": 0.18
    },
    {
     "feature": "berths",
-    "share": 0.0341
+    "label": "Berths at the port",
+    "hours": 0.18
+   },
+   {
+    "feature": "next24",
+    "label": "Ships arriving in the day after",
+    "hours": 0.13
+   },
+   {
+    "feature": "next_teu",
+    "label": "Containers arriving in the day after",
+    "hours": 0.1
    }
   ]
  },
@@ -96,127 +147,177 @@
    },
    {
     "name": "The port's usual value",
-    "mae": 8.94,
-    "median_error": 5.54,
-    "r2": 0.146
+    "mae": 8.89,
+    "median_error": 5.5,
+    "r2": 0.154
    },
    {
     "name": "Linear regression",
-    "mae": 6.8,
-    "median_error": 4.78,
-    "r2": 0.474
+    "mae": 6.65,
+    "median_error": 4.62,
+    "r2": 0.502
    },
    {
     "name": "Random forest",
-    "mae": 6.42,
-    "median_error": 4.35,
-    "r2": 0.519
+    "mae": 6.24,
+    "median_error": 4.26,
+    "r2": 0.541
    },
    {
     "name": "XGBoost",
-    "mae": 6.13,
+    "mae": 6.04,
     "median_error": 3.7,
-    "r2": 0.48,
+    "r2": 0.495,
     "used": true
    }
   ],
-  "in_range_percent": 74.5,
-  "within_6h_percent": 70.1,
+  "in_range_percent": 81.7,
+  "within_6h_percent": 71.3,
   "importance": [
    {
-    "feature": "stay30",
-    "share": 0.2684
-   },
-   {
     "feature": "teu",
-    "share": 0.2358
+    "label": "Containers to handle",
+    "hours": 4.45
    },
    {
-    "feature": "international",
-    "share": 0.0981
-   },
-   {
-    "feature": "calls7",
-    "share": 0.0972
+    "feature": "stay30",
+    "label": "Stays over the last month",
+    "hours": 1.94
    },
    {
     "feature": "pace30",
-    "share": 0.0837
+    "label": "Containers handled an hour lately",
+    "hours": 1.32
    },
    {
-    "feature": "wait30",
-    "share": 0.0536
-   },
-   {
-    "feature": "wait7",
-    "share": 0.0493
+    "feature": "ship_stay",
+    "label": "This ship's earlier stays here",
+    "hours": 0.78
    },
    {
     "feature": "busy",
-    "share": 0.0455
+    "label": "Share of berths in use",
+    "hours": 0.4
+   },
+   {
+    "feature": "calls7",
+    "label": "Ships served in the last week",
+    "hours": 0.24
+   },
+   {
+    "feature": "ship_wait",
+    "label": "This ship's earlier waits here",
+    "hours": 0.17
+   },
+   {
+    "feature": "wait7",
+    "label": "Waits over the last week",
+    "hours": 0.15
+   },
+   {
+    "feature": "wait30",
+    "label": "Waits over the last month",
+    "hours": 0.15
+   },
+   {
+    "feature": "backlog",
+    "label": "Work ahead of this ship",
+    "hours": 0.13
    },
    {
     "feature": "berths",
-    "share": 0.0438
+    "label": "Berths at the port",
+    "hours": 0.12
+   },
+   {
+    "feature": "international",
+    "label": "International voyage",
+    "hours": 0.11
+   },
+   {
+    "feature": "last3",
+    "label": "Waits of the last three ships",
+    "hours": 0.08
+   },
+   {
+    "feature": "next_teu",
+    "label": "Containers arriving in the day after",
+    "hours": 0.05
+   },
+   {
+    "feature": "queue_oldest",
+    "label": "Longest wait in the queue now",
+    "hours": 0.05
+   },
+   {
+    "feature": "queue_age",
+    "label": "Time the waiting ships have waited",
+    "hours": 0.04
    },
    {
     "feature": "queue",
-    "share": 0.0246
+    "label": "Ships already waiting",
+    "hours": 0.02
+   },
+   {
+    "feature": "next24",
+    "label": "Ships arriving in the day after",
+    "hours": 0.02
    }
   ]
  },
  "long_wait": {
   "hours": 24,
-  "auc": 0.782,
-  "auc_port_usual": 0.708,
+  "auc": 0.803,
+  "auc_port_usual": 0.702,
   "share_percent": 28.9,
   "checked": [
    {
     "said": "0 to 10%",
-    "ships": 582,
-    "happened_percent": 4.5
+    "ships": 669,
+    "happened_percent": 4.8
    },
    {
     "said": "10 to 25%",
-    "ships": 455,
-    "happened_percent": 21.3
+    "ships": 447,
+    "happened_percent": 21.0
    },
    {
     "said": "25 to 50%",
-    "ships": 749,
-    "happened_percent": 36.3
+    "ships": 549,
+    "happened_percent": 34.8
    },
    {
     "said": "50 to 100%",
-    "ships": 371,
-    "happened_percent": 61.5
+    "ships": 492,
+    "happened_percent": 62.2
    }
   ]
  },
  "planning": {
-  "ships": 1250,
+  "ships": 1876,
   "runs": 3,
   "known_ahead_hours": 24,
   "total": {
    "first": {
-    "mean": 5.32,
-    "p90": 17.9,
+    "mean": 4.79,
+    "p90": 16.6,
     "max": 111.9,
-    "over_day_percent": 6.3
+    "over_day_percent": 5.2
    },
    "plan": {
-    "mean": 5.15,
-    "p90": 18.0,
+    "mean": 4.63,
+    "p90": 16.6,
     "max": 99.8,
-    "over_day_percent": 6.1
+    "over_day_percent": 5.1
    },
    "perfect": {
-    "mean": 4.82,
-    "p90": 16.8,
+    "mean": 4.35,
+    "p90": 15.8,
     "max": 76.4,
-    "over_day_percent": 5.6
+    "over_day_percent": 4.7
    },
-   "saved_percent": 3.1
+   "saved_percent": 3.3
   },
   "ports": [
    {
@@ -231,10 +332,10 @@
      "over_day_percent": 14.0
     },
     "plan": {
-     "mean": 10.59,
-     "p90": 27.2,
-     "max": 58.3,
-     "over_day_percent": 14.3
+     "mean": 10.65,
+     "p90": 27.9,
+     "max": 58.1,
+     "over_day_percent": 13.8
     },
     "perfect": {
      "mean": 10.46,
@@ -242,7 +343,7 @@
      "max": 69.3,
      "over_day_percent": 14.3
     },
-    "saved_percent": 3.3
+    "saved_percent": 2.8
    },
    {
     "port_code": "BRSUA",
@@ -256,10 +357,10 @@
      "over_day_percent": 15.9
     },
     "plan": {
-     "mean": 8.77,
-     "p90": 29.4,
+     "mean": 8.8,
+     "p90": 30.9,
      "max": 58.9,
-     "over_day_percent": 14.1
+     "over_day_percent": 14.4
     },
     "perfect": {
      "mean": 8.23,
@@ -267,7 +368,7 @@
      "max": 58.9,
      "over_day_percent": 11.9
     },
-    "saved_percent": 2.9
+    "saved_percent": 2.6
    },
    {
     "port_code": "BRPNG",
@@ -281,10 +382,10 @@
      "over_day_percent": 10.4
     },
     "plan": {
-     "mean": 7.72,
-     "p90": 24.5,
+     "mean": 7.85,
+     "p90": 25.2,
      "max": 60.0,
-     "over_day_percent": 10.4
+     "over_day_percent": 11.1
     },
     "perfect": {
      "mean": 7.1,
@@ -292,7 +393,32 @@
      "max": 54.6,
      "over_day_percent": 9.1
     },
-    "saved_percent": 4.0
+    "saved_percent": 2.3
+   },
+   {
+    "port_code": "SSZ01",
+    "name": "Santos, BTP",
+    "ships": 179,
+    "berths": 3,
+    "first": {
+     "mean": 6.71,
+     "p90": 20.2,
+     "max": 53.7,
+     "over_day_percent": 6.1
+    },
+    "plan": {
+     "mean": 6.26,
+     "p90": 19.9,
+     "max": 49.1,
+     "over_day_percent": 5.4
+    },
+    "perfect": {
+     "mean": 5.97,
+     "p90": 19.2,
+     "max": 43.5,
+     "over_day_percent": 6.3
+    },
+    "saved_percent": 6.7
    },
    {
     "port_code": "BRSSA",
@@ -306,8 +432,8 @@
      "over_day_percent": 5.6
     },
     "plan": {
-     "mean": 4.73,
-     "p90": 10.6,
+     "mean": 4.74,
+     "p90": 10.8,
      "max": 99.8,
      "over_day_percent": 4.9
     },
@@ -317,7 +443,32 @@
      "max": 76.4,
      "over_day_percent": 5.2
     },
-    "saved_percent": 6.1
+    "saved_percent": 6.0
+   },
+   {
+    "port_code": "SSZ08",
+    "name": "Santos, Tecon",
+    "ships": 237,
+    "berths": 4,
+    "first": {
+     "mean": 4.06,
+     "p90": 15.3,
+     "max": 40.8,
+     "over_day_percent": 2.7
+    },
+    "plan": {
+     "mean": 3.88,
+     "p90": 15.1,
+     "max": 43.6,
+     "over_day_percent": 3.2
+    },
+    "perfect": {
+     "mean": 3.77,
+     "p90": 15.3,
+     "max": 33.8,
+     "over_day_percent": 3.2
+    },
+    "saved_percent": 4.5
    },
    {
     "port_code": "BRSP008",
@@ -331,10 +482,10 @@
      "over_day_percent": 2.6
     },
     "plan": {
-     "mean": 4.07,
-     "p90": 14.7,
-     "max": 38.2,
-     "over_day_percent": 2.8
+     "mean": 4.01,
+     "p90": 14.2,
+     "max": 37.4,
+     "over_day_percent": 3.1
     },
     "perfect": {
      "mean": 3.8,
@@ -342,7 +493,7 @@
      "max": 32.2,
      "over_day_percent": 2.1
     },
-    "saved_percent": -1.3
+    "saved_percent": 0.2
    },
    {
     "port_code": "BRRIG",
@@ -356,9 +507,9 @@
      "over_day_percent": 0.9
     },
     "plan": {
-     "mean": 2.6,
-     "p90": 10.8,
-     "max": 37.2,
+     "mean": 2.55,
+     "p90": 11.0,
+     "max": 34.9,
      "over_day_percent": 0.7
     },
     "perfect": {
@@ -367,7 +518,7 @@
      "max": 34.9,
      "over_day_percent": 0.9
     },
-    "saved_percent": -1.7
+    "saved_percent": 0.6
    },
    {
     "port_code": "BRITJ",
@@ -381,8 +532,8 @@
      "over_day_percent": 1.3
     },
     "plan": {
-     "mean": 2.31,
-     "p90": 9.7,
+     "mean": 2.3,
+     "p90": 9.5,
      "max": 30.7,
      "over_day_percent": 1.3
     },
@@ -392,7 +543,32 @@
      "max": 31.0,
      "over_day_percent": 1.0
     },
-    "saved_percent": 0.1
+    "saved_percent": 0.6
+   },
+   {
+    "port_code": "RIO2C2",
+    "name": "Rio de Janeiro, MultiRio",
+    "ships": 109,
+    "berths": 2,
+    "first": {
+     "mean": 1.13,
+     "p90": 5.3,
+     "max": 18.3,
+     "over_day_percent": 0.0
+    },
+    "plan": {
+     "mean": 1.14,
+     "p90": 5.3,
+     "max": 18.3,
+     "over_day_percent": 0.0
+    },
+    "perfect": {
+     "mean": 1.15,
+     "p90": 5.3,
+     "max": 16.0,
+     "over_day_percent": 0.0
+    },
+    "saved_percent": -0.5
    },
    {
     "port_code": "BRCE001",
@@ -406,7 +582,7 @@
      "over_day_percent": 0.0
     },
     "plan": {
-     "mean": 1.01,
+     "mean": 1.03,
      "p90": 3.3,
      "max": 19.9,
      "over_day_percent": 0.0
@@ -417,7 +593,7 @@
      "max": 19.9,
      "over_day_percent": 0.0
     },
-    "saved_percent": 3.7
+    "saved_percent": 1.8
    },
    {
     "port_code": "BRSC008",
@@ -431,8 +607,8 @@
      "over_day_percent": 0.3
     },
     "plan": {
-     "mean": 0.45,
-     "p90": 0.4,
+     "mean": 0.46,
+     "p90": 0.5,
      "max": 13.8,
      "over_day_percent": 0.0
     },
@@ -442,97 +618,122 @@
      "max": 13.8,
      "over_day_percent": 0.0
     },
-    "saved_percent": 27.4
+    "saved_percent": 25.7
+   },
+   {
+    "port_code": "RIO2C1",
+    "name": "Rio de Janeiro, ICTSI",
+    "ships": 101,
+    "berths": 2,
+    "first": {
+     "mean": 0.56,
+     "p90": 1.0,
+     "max": 19.6,
+     "over_day_percent": 0.0
+    },
+    "plan": {
+     "mean": 0.54,
+     "p90": 1.0,
+     "max": 19.6,
+     "over_day_percent": 0.0
+    },
+    "perfect": {
+     "mean": 0.52,
+     "p90": 0.6,
+     "max": 19.6,
+     "over_day_percent": 0.0
+    },
+    "saved_percent": 4.3
    }
   ],
   "busier": [
    {
     "traffic_percent": 100,
     "first": {
-     "mean": 5.32,
-     "p90": 17.9,
+     "mean": 4.79,
+     "p90": 16.6,
      "max": 111.9,
-     "over_day_percent": 6.3
+     "over_day_percent": 5.2
     },
     "plan": {
-     "mean": 5.15,
-     "p90": 18.0,
+     "mean": 4.63,
+     "p90": 16.6,
      "max": 99.8,
-     "over_day_percent": 6.1
+     "over_day_percent": 5.1
     },
     "perfect": {
-     "mean": 4.82,
-     "p90": 16.8,
+     "mean": 4.35,
+     "p90": 15.8,
      "max": 76.4,
-     "over_day_percent": 5.6
-    },
-    "saved_percent": 3.1
-   },
-   {
-    "traffic_percent": 110,
-    "first": {
-     "mean": 8.5,
-     "p90": 25.7,
-     "max": 113.3,
-     "over_day_percent": 11.4
-    },
-    "plan": {
-     "mean": 8.15,
-     "p90": 25.9,
-     "max": 100.9,
-     "over_day_percent": 11.9
-    },
-    "perfect": {
-     "mean": 7.68,
-     "p90": 25.1,
-     "max": 86.3,
-     "over_day_percent": 10.8
-    },
-    "saved_percent": 4.0
-   },
-   {
-    "traffic_percent": 120,
-    "first": {
-     "mean": 22.9,
-     "p90": 62.9,
-     "max": 160.7,
-     "over_day_percent": 35.1
-    },
-    "plan": {
-     "mean": 22.14,
-     "p90": 61.3,
-     "max": 264.1,
-     "over_day_percent": 35.0
-    },
-    "perfect": {
-     "mean": 20.78,
-     "p90": 56.8,
-     "max": 242.4,
-     "over_day_percent": 33.4
+     "over_day_percent": 4.7
     },
     "saved_percent": 3.3
    },
    {
-    "traffic_percent": 130,
+    "traffic_percent": 110,
     "first": {
-     "mean": 48.26,
-     "p90": 149.0,
-     "max": 285.1,
-     "over_day_percent": 42.7
+     "mean": 7.54,
+     "p90": 23.8,
+     "max": 113.3,
+     "over_day_percent": 9.8
     },
     "plan": {
-     "mean": 45.73,
-     "p90": 139.8,
-     "max": 459.9,
-     "over_day_percent": 43.3
+     "mean": 7.23,
+     "p90": 23.9,
+     "max": 100.9,
+     "over_day_percent": 10.0
     },
     "perfect": {
-     "mean": 42.07,
-     "p90": 129.5,
-     "max": 511.2,
-     "over_day_percent": 41.9
+     "mean": 6.83,
+     "p90": 22.8,
+     "max": 86.3,
+     "over_day_percent": 9.2
     },
-    "saved_percent": 5.2
+    "saved_percent": 4.1
+   },
+   {
+    "traffic_percent": 120,
+    "first": {
+     "mean": 18.39,
+     "p90": 53.0,
+     "max": 160.7,
+     "over_day_percent": 27.9
+    },
+    "plan": {
+     "mean": 17.74,
+     "p90": 51.9,
+     "max": 234.8,
+     "over_day_percent": 28.0
+    },
+    "perfect": {
+     "mean": 16.81,
+     "p90": 49.6,
+     "max": 242.4,
+     "over_day_percent": 26.9
+    },
+    "saved_percent": 3.6
+   },
+   {
+    "traffic_percent": 130,
+    "first": {
+     "mean": 39.83,
+     "p90": 126.4,
+     "max": 285.1,
+     "over_day_percent": 41.4
+    },
+    "plan": {
+     "mean": 37.85,
+     "p90": 114.6,
+     "max": 439.9,
+     "over_day_percent": 42.2
+    },
+    "perfect": {
+     "mean": 35.26,
+     "p90": 102.8,
+     "max": 511.2,
+     "over_day_percent": 41.2
+    },
+    "saved_percent": 5.0
    }
   ]
  },
@@ -540,13 +741,19 @@
   "teu": 1466.5,
   "international": 1.0,
   "berths": 3.0,
-  "busy": 0.333,
+  "busy": 0.4,
   "queue": 0.333,
-  "wait7": 17.108,
-  "wait30": 18.646,
-  "stay30": 22.851,
-  "pace30": 76.691,
-  "calls7": 3.333
+  "wait7": 15.638,
+  "wait30": 17.724,
+  "stay30": 22.8,
+  "pace30": 75.994,
+  "calls7": 4.0,
+  "queue_age": 2.363,
+  "queue_oldest": 6.52,
+  "backlog": 11.365,
+  "last3": 11.55,
+  "next24": 0.5,
+  "next_teu": 611.333
  },
  "largest_teu": 11080.072999999982
 }

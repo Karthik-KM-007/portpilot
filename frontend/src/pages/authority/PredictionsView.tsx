@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { usePort } from '../../context/PortContext';
 import { HoursAnswerView } from '../../components/ai/HoursCard';
+import { TryShip } from '../../components/ai/TryShip';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -103,6 +104,9 @@ export const PredictionsView: React.FC = () => {
           ))}
         </div>
       )}
+      <div className="mt-6">
+        <TryShip />
+      </div>
       <p className="mt-5 max-w-[80ch] text-sm text-ink-2">
         The real ships called at ports in Brazil in 2025. This port has little history of its own yet, so typical values stand in for some facts.{' '}
         <Link to="/authority/results" className="text-accent underline underline-offset-2">

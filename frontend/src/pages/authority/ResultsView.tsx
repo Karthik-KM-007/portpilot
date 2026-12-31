@@ -148,6 +148,24 @@ export const ResultsView: React.FC = () => {
         ))}
       </div>
 
+      <h2 className="hull mb-4 text-2xl">What matters most to the AI?</h2>
+      <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {(
+          [
+            ['Time at the berth', stay],
+            ['Wait for a berth', wait],
+          ] as const
+        ).map(([title, tested]) => (
+          <Card key={title}>
+            <SectionHeader title={title} subtitle="How many hours each fact moves the answer, on average" />
+            <BarList
+              ariaLabel={`What matters most, ${title.toLowerCase()}`}
+              items={tested.importance.slice(0, 6).map((f) => ({ id: f.feature, label: f.label, value: f.hours, display: h(f.hours) }))}
+            />
+          </Card>
+        ))}
+      </div>
+
       <Card className="mb-6">
         <SectionHeader title="Will a ship wait over a day?" subtitle="What the AI said, and how often it really happened" />
         <div className="overflow-x-auto">
@@ -183,7 +201,7 @@ export const ResultsView: React.FC = () => {
           <li>
             The records give the day a ship left but not the hour, so the hour is drawn at random and the test is run {planning.runs} times.
           </li>
-          <li>Weather, tides and booked time slots are not in the records. They make real waits longer than the ones here, and hard to predict.</li>
+          <li>Tides and booked time slots are not in the records. They make real waits longer than the ones here, and hard to predict. Wind, waves and rain were tried and did not help.</li>
           <li>Source: {data.source}.</li>
         </ul>
       </Card>

@@ -28,7 +28,7 @@ export const BarList: React.FC<BarListProps> = ({ items, ariaLabel }) => {
             className="tip-host group relative grid grid-cols-[minmax(96px,min(34%,176px))_1fr] items-center gap-4 rounded-badge"
           >
             <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-ink">{item.label}</div>
+              <div className="text-sm leading-5 font-semibold text-ink">{item.label}</div>
               {item.sublabel && <div className="truncate text-sm text-ink-2">{item.sublabel}</div>}
             </div>
             <div className="flex items-center gap-2.5">

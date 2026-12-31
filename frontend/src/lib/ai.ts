@@ -2,7 +2,8 @@
 export interface Reason {
   feature: string;
   label: string;
-  value: number;
+  /** Empty when a ship has not been here before */
+  value: number | null;
   hours: number;
 }
 
@@ -28,6 +29,7 @@ export interface Prediction {
 
 /** A fact the model used, in words. */
 export const reasonValue = ({ feature, value }: Reason) => {
+  if (value === null) return 'not been here before';
   switch (feature) {
     case 'teu':
       return `${Math.round(value).toLocaleString()} TEU`;
@@ -37,9 +39,17 @@ export const reasonValue = ({ feature, value }: Reason) => {
       return `${Math.round(value * 100)}%`;
     case 'queue':
     case 'calls7':
+    case 'next24':
       return `${value.toFixed(1)} for each berth`;
     case 'berths':
       return String(value);
+    case 'next_teu':
+      return `${Math.round(value).toLocaleString()} TEU for each berth`;
+    case 'backlog':
+    case 'queue_age':
+      return `${value.toFixed(0)} h for each berth`;
+    case 'queue_oldest':
+      return `${value.toFixed(0)} h`;
     case 'pace30':
       return `${Math.round(value)} TEU`;
     default:
@@ -73,6 +83,8 @@ interface TestedModel {
   compared: Score[];
   in_range_percent: number;
   within_6h_percent: number;
+  /** Average hours each fact moved the answers for the test ships */
+  importance: { feature: string; label: string; hours: number }[];
 }
 
 export interface Results {

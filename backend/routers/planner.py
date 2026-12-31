@@ -11,7 +11,7 @@ import models
 import notify
 import planner
 from database import get_db
-from forecast import CLOSED, Status, as_utc, forecast, hours_between
+from forecast import CLOSED, Status, as_utc, forecast, holder, hours_between
 from predictor import Predictor
 
 router = APIRouter(prefix="/api/planner", tags=["Planner"])
@@ -57,16 +57,13 @@ def own_ships(db: Session, port: str, now: datetime) -> list:
         if r.vessel_name in held:
             continue
         # A ship whose arrival time has passed is taken to be waiting outside now
-        ships.append({"id": str(r.id), "report_id": r.id, "name": r.vessel_name, "arrives_in": max(0.0, hours_between(now, r.eta)),
+        ships.append({"id": str(r.id), "report_id": r.id, "name": r.vessel_name, "imo": r.imo_number, "arrives_in": max(0.0, hours_between(now, r.eta)),
                       "overdue": as_utc(r.eta) < now, "containers": r.total_containers or 0, "length": r.vessel_length or 0.0, "draft": r.vessel_draft or 0.0})
     return ships
 
 def example_ships() -> list:
     return [{"id": f"example-{i}", "report_id": None, "name": name, "arrives_in": float(eta), "overdue": False,
              "containers": teu, "length": float(length), "draft": draft} for i, (name, eta, teu, length, draft) in enumerate(EXAMPLE)]
-
-def holder(berth: models.Berth) -> str:
-    return (berth.current_vessel_name or "").split(" (")[0].strip()
 
 def open_berths(db: Session, port: str, now: datetime, example: bool, broken: Optional[str]) -> list:
     """Each berth with the hours until it is free, and how fast it works with the cranes it has."""
@@ -106,7 +103,7 @@ def build(db: Session, user: models.User, request: PlanRequest, now: datetime) -
         if request.example:
             answer = Predictor().predict({"teu": s["containers"], "berths": len(berths)})
         else:
-            answer = forecast(db, port, now + timedelta(hours=s["arrives_in"]), s["containers"], s["report_id"])
+            answer = forecast(db, port, now + timedelta(hours=s["arrives_in"]), s["containers"], s["report_id"], s["imo"])
         s["stay"] = {k: answer["stay"][k] for k in ("low", "hours", "high")}
         s["beyond_training"] = answer["beyond_training"]
     if request.late and request.late.ship not in {s["id"] for s in ships}:

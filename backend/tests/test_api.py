@@ -183,6 +183,14 @@ class ApiTest(unittest.TestCase):
         stays = [self.send(total_containers=n)["predicted_stay_hours"] for n in (300, 1500, 4500)]
         self.assertEqual(stays, sorted(stays))
 
+    def test_try_a_ship(self):
+        quiet = {"containers": 1500, "berths": 3, "busy": 0, "waiting": 0, "recent_wait": 2}
+        calm = self.ok("POST", "/api/ml/try", self.port, quiet)
+        crowded = self.ok("POST", "/api/ml/try", self.port, {**quiet, "busy": 3, "waiting": 6, "recent_wait": 48})
+        self.assertLess(calm["wait"]["hours"], crowded["wait"]["hours"])
+        self.assertLess(calm["long_wait_percent"], crowded["long_wait_percent"])
+        self.refused(422, "POST", "/api/ml/try", self.port, {**quiet, "busy": 4})
+
     def test_example_plan_and_what_if(self):
         calm = self.ok("POST", "/api/planner/plan", self.port, {"example": True})
         self.assertEqual(len(calm["slots"]), 12)

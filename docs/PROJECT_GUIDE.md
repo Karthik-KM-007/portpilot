@@ -135,7 +135,9 @@ Choices worth explaining:
 
 ### Predictions
 
-Each prediction uses ten facts known before the ship arrives, such as its containers, the share of berths in use, ships already waiting, and how the port did over the last week and month (`ml/features.py`).
+Each prediction uses 18 facts known when the ship arrives (`ml/features.py`): its containers, the berths in use, the queue and how long it has waited, the work ahead, how the last week and month went, this ship's own earlier visits, and which ships come next. At Santos and Rio de Janeiro several companies run separate terminals, so each is treated as a port of its own.
+
+The facts and settings were chosen on June to September, before the test months were looked at. Wind, waves and rain at each port were tried as well and did not help, so they are not used.
 
 - **Wait for a berth** and **time at the berth**: XGBoost, trained to give a low, a middle and a high answer. The range shown is the low to the high one.
 - **Chance of waiting over a day**: an XGBoost classifier.
@@ -146,12 +148,12 @@ The models learned from 5,815 calls from February to September 2025 and were tes
 | Method | Wait | Time at the berth |
 | :--- | ---: | ---: |
 | Same guess for every ship | 20.4 h | 10.3 h |
-| The port's usual value | 18.1 h | 8.9 h |
-| Linear regression | 19.0 h | 6.8 h |
-| Random forest | 18.8 h | 6.4 h |
-| XGBoost (used) | 16.5 h | 6.1 h |
+| The port's usual value | 18.0 h | 8.9 h |
+| Linear regression | 18.6 h | 6.7 h |
+| Random forest | 18.0 h | 6.2 h |
+| XGBoost (used) | 16.1 h | 6.0 h |
 
-Time at the berth is predicted well enough to plan with. The wait is much harder, because it depends on weather, tides and booked time slots that are not in the records. The range held for 77% of waits and 74% of stays. For a wait over a day, the AUC is 0.78, against 0.71 for the port's usual rate.
+Time at the berth is predicted well enough to plan with. The wait is much harder, because it depends on booked time slots and tides that are not in the records. The range is meant to hold for 8 ships in 10, and held for 82% of waits and 82% of stays. For a wait over a day, the AUC is 0.80, against 0.70 for the port's usual rate.
 
 After testing, the models the app uses are trained once more on the whole year.
 
@@ -163,31 +165,33 @@ After testing, the models the app uses are trained once more on the whole year.
 
 ### Does it help?
 
-1,250 real calls from October to December 2025 at 9 terminals were replayed twice: berthed in order of arrival, and berthed by the planner using predicted stays. Every ship arrives and stays as long as it really did. The same ships were also made to arrive faster, to see what happens when ports fill up.
+1,876 real calls from October to December 2025 at 13 terminals were replayed twice: berthed in order of arrival, and berthed by the planner using predicted stays. Every ship arrives and stays as long as it really did. The same ships were also made to arrive faster, to see what happens when ports fill up.
 
 | Traffic | First come, first served | AI plan | Waiting saved |
 | :--- | ---: | ---: | ---: |
-| As it was | 5.3 h | 5.2 h | 3.1% |
-| 10% busier | 8.5 h | 8.2 h | 4.0% |
-| 20% busier | 22.9 h | 22.1 h | 3.3% |
-| 30% busier | 48.3 h | 45.7 h | 5.2% |
+| As it was | 4.8 h | 4.6 h | 3.3% |
+| 10% busier | 7.5 h | 7.2 h | 4.1% |
+| 20% busier | 18.4 h | 17.7 h | 3.6% |
+| 30% busier | 39.8 h | 37.9 h | 5.0% |
 
-The saving is small on this data, and it differs by terminal: two of the nine did slightly worse. If stays were known exactly it would be 9.4%, so better predictions would help. The example day in the app is deliberately crowded, and saves far more than an average day.
+The saving is small on this data, and it differs by terminal: 1 of the 13 did slightly worse. In very heavy traffic the average falls, but the longest single wait can be longer than with first come, first served. If stays were known exactly it would be 9.2%, so better predictions would help. The example day in the app is deliberately crowded, and saves far more than an average day.
 
-Terminals where several companies share the berths were left out, because their ships cannot use each other's berths. The records give the day a ship left but not the hour, so the hour is drawn at random and the replay is run 3 times.
+Terminals with one berth, or fewer than 60 ships in the test months, were left out. The records give the day a ship left but not the hour, so the hour is drawn at random and the replay is run 3 times.
+
+Charts of these results, ready for a report, are the `result_` files in `docs/figures`. `docs/make_charts.py` draws them from `ml/models/report.json`. The older pictures there are not measurements.
 
 To train and test again: `cd ml`, then `..\backend\venv\Scripts\python.exe train.py`. It takes a few minutes. The first version of the model, trained on simulated calls, is kept in `ml/old` and is not used.
 
 ## 7. Tests
 
-`backend/tests/test_api.py` starts a real server on a temporary database and checks 19 things, among them:
+`backend/tests/test_api.py` starts a real server on a temporary database and checks 20 things, among them:
 
 - a report arrives at the port with every field unchanged, however the port's name is written
 - eight reports sent at the same moment all arrive, each with its own number
 - drafts stay private until they are sent
 - a whole port call, from sent to departed, with the right messages and berth times
 - one agent cannot see another agent's reports
-- predictions have a range and reasons, and more containers mean a longer stay
+- predictions have a range and reasons, a crowded port means a longer wait, and more containers mean a longer stay
 - a plan, each what-if, and the message an agent gets when a plan is used
 - weak passwords, repeated wrong passwords and signed-out requests are refused
 

@@ -12,10 +12,10 @@ import threading
 import numpy as np
 from xgboost import Booster, DMatrix
 
-from features import COLUMNS, FEATURES
+from features import COLUMNS, FEATURES, MAY_BE_EMPTY
 
 MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
-VERSION = "real-2025"
+VERSION = "real-2025.2"
 
 class Predictor:
     _instance = None
@@ -41,14 +41,14 @@ class Predictor:
     def predict(self, facts: dict) -> dict:
         typical = self.report["typical"]
         known = {c: facts[c] for c in COLUMNS if facts.get(c) is not None}
-        row = {**typical, **known}
+        row = {**dict.fromkeys(COLUMNS, float("nan")), **typical, **known}
         data = DMatrix(np.array([[row[c] for c in COLUMNS]], dtype=float), feature_names=COLUMNS)
         chance = float(self.models["long_wait"].predict(data)[0])
         return {
             "wait": self._hours("wait", data, row),
             "stay": self._hours("stay", data, row),
             "long_wait_percent": round(100 * chance),
-            "assumed": [FEATURES[c] for c in COLUMNS if c not in known],
+            "assumed": [FEATURES[c] for c in COLUMNS if c not in known and c not in MAY_BE_EMPTY],
             "beyond_training": row["teu"] > self.report["largest_teu"],
         }
 
@@ -61,5 +61,5 @@ class Predictor:
         return {
             "low": round(float(low), 1), "hours": round(float(middle), 1), "high": round(float(high), 1),
             "average_ship": round(float(parts[-1]), 1),
-            "reasons": [{"feature": c, "label": FEATURES[c], "value": round(float(row[c]), 2), "hours": round(float(h), 1)} for c, h in reasons],
+            "reasons": [{"feature": c, "label": FEATURES[c], "value": None if row[c] != row[c] else round(float(row[c]), 2), "hours": round(float(h), 1)} for c, h in reasons],
         }

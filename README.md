@@ -2,7 +2,7 @@
 
 An AI that plans a container port's day. It predicts how long each ship will wait and stay, gives every ship a berth and a time, and measures how much waiting that saves.
 
-Tested on 1,250 real ship calls it had never seen, the plan cut waiting by 3.1% against first come, first served, and by 5.2% with 30% more traffic.
+Tested on 1,876 real ship calls it had never seen, the plan cut waiting by 3.3% against first come, first served, and by 5.0% with 30% more traffic.
 
 The full write-up, with the database diagram, is in [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md).
 
@@ -10,6 +10,7 @@ The full write-up, with the database diagram, is in [docs/PROJECT_GUIDE.md](docs
 
 **The AI**
 - Predictions: the wait and the time at the berth for each ship, with a likely range and the reasons
+- Try a ship: move sliders and watch the prediction and its reasons change
 - Planner: one click gives every ship a berth and a time slot
 - What if: a storm, a broken crane or a late ship, and the plan rebuilds itself
 - Results: the AI plan against first come, first served, and the models against simpler methods
